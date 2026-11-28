@@ -99,7 +99,98 @@ with 6 players alive.
 | all snapshots | LR | 0.722 ± 0.002 | 0.717 ± 0.004 | 0.715 ± 0.004 |
 | all snapshots | RF | 0.836 ± 0.003 | 0.717 ± 0.002 | 0.717 ± 0.004 |
 
+## Test evaluation (single use of the test part)
+
+The three models were refitted once on the whole training part with the chosen group and the best parameters above;
+the majority baseline and the players-alive rule were fitted on the training part (tie side on the whole training
+part: **T**). They were then evaluated once on the test part: 2,180 rows (= rounds),
+120 matches, CT share 0.516; no test match is in the training part.
+
+Intervals: 2.5 and 97.5 percentiles of a match-level cluster bootstrap (2,000 resamples of the test matches, seed
+42); all predictors are scored on the same resamples, so differences are paired. Intervals are per
+comparison and descriptive. The pre-declared primary comparison is the final best model minus the reference baseline:
+**RF - alive rule = +0.060, 95% CI [+0.038, +0.082]**. For the 6 paired accuracy
+differences a Bonferroni-width interval (0.42 and 99.58 percentiles) is also given. Brier score: mean squared error of
+the predicted CT-win probability (lower is better; models only).
+
+| predictor | accuracy [95% CI] | macro-F1 [95% CI] | Brier [95% CI] |
+| --- | --- | --- | --- |
+| majority | 0.516 [0.491, 0.541] | 0.340 [0.329, 0.351] | - |
+| alive rule | 0.675 [0.654, 0.694] | 0.662 [0.641, 0.682] | - |
+| LR | 0.736 [0.718, 0.754] | 0.735 [0.717, 0.753] | 0.168 [0.161, 0.176] |
+| DT | 0.722 [0.703, 0.740] | 0.719 [0.699, 0.736] | 0.174 [0.167, 0.181] |
+| RF | 0.734 [0.716, 0.752] | 0.734 [0.715, 0.751] | 0.167 [0.161, 0.174] |
+
+Confusion counts on the test part:
+
+| predictor | true CT, predicted CT | true CT, predicted T | true T, predicted CT | true T, predicted T |
+| --- | --- | --- | --- | --- |
+| majority | 1124 | 0 | 1056 | 0 |
+| alive rule | 526 | 598 | 111 | 945 |
+| LR | 868 | 256 | 319 | 737 |
+| DT | 908 | 216 | 390 | 666 |
+| RF | 859 | 265 | 314 | 742 |
+
+Paired accuracy differences:
+
+| comparison | accuracy difference | 95% CI | Bonferroni-width 99.17% CI | 95% CI excludes 0 |
+| --- | --- | --- | --- | --- |
+| LR - alive rule | +0.061 | [+0.041, +0.083] | [+0.034, +0.088] | yes |
+| DT - alive rule | +0.047 | [+0.025, +0.071] | [+0.016, +0.077] | yes |
+| RF - alive rule | +0.060 | [+0.038, +0.082] | [+0.030, +0.088] | yes |
+| LR - DT | +0.014 | [+0.001, +0.028] | [-0.004, +0.034] | yes |
+| LR - RF | +0.002 | [-0.010, +0.014] | [-0.013, +0.019] | no |
+| DT - RF | -0.012 | [-0.027, +0.003] | [-0.033, +0.008] | no |
+
+Paired Brier differences between models (negative: the first model is better):
+
+| comparison | Brier difference | 95% CI |
+| --- | --- | --- |
+| LR - DT | -0.0059 | [-0.0097, -0.0025] |
+| LR - RF | +0.0009 | [-0.0017, +0.0036] |
+| DT - RF | +0.0068 | [+0.0036, +0.0101] |
+
+### Accuracy by players-alive difference
+
+Test accuracy [95% CI] per slice of `alive_diff` (CT minus T players alive); the bootstrap resamples matches within
+each slice. Secondary analysis: no claim rests on a single slice interval.
+
+| slice | n | matches | alive rule | LR | DT | RF |
+| --- | --- | --- | --- | --- | --- | --- |
+| <= -2 | 165 | 87 | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] |
+| -1 | 318 | 107 | 0.764 [0.722, 0.808] | 0.767 [0.725, 0.810] | 0.755 [0.712, 0.798] | 0.764 [0.723, 0.805] |
+| 0 | 1060 | 117 | 0.510 [0.476, 0.544] | 0.632 [0.607, 0.656] | 0.608 [0.581, 0.636] | 0.627 [0.600, 0.655] |
+| +1 | 406 | 113 | 0.764 [0.715, 0.807] | 0.776 [0.729, 0.820] | 0.778 [0.732, 0.821] | 0.781 [0.735, 0.823] |
+| >= +2 | 231 | 99 | 0.935 [0.903, 0.964] | 0.931 [0.898, 0.962] | 0.922 [0.886, 0.955] | 0.931 [0.898, 0.962] |
+
+### Permutation importance (RF, test part)
+
+Drop in test accuracy when one input column is permuted (10 repeats, mean ± SD). This measures predictive
+association in this model, not the effect of the game state on the outcome; raw and difference columns carry
+overlapping information and share credit.
+
+| column | accuracy drop |
+| --- | --- |
+| armor_diff | 0.0182 ± 0.0044 |
+| ct_defuse_kits | 0.0116 ± 0.0035 |
+| health_diff | 0.0111 ± 0.0052 |
+| ct_health | 0.0056 ± 0.0035 |
+| ct_players_alive | 0.0043 ± 0.0017 |
+| ct_armor | 0.0035 ± 0.0067 |
+| t_health | 0.0026 ± 0.0029 |
+| alive_diff | 0.0015 ± 0.0026 |
+| t_helmets | 0.0014 ± 0.0028 |
+| helmets_diff | 0.0010 ± 0.0049 |
+| t_armor | 0.0008 ± 0.0024 |
+| ct_helmets | 0.0002 ± 0.0013 |
+| t_players_alive | 0.0000 ± 0.0009 |
+
 ## Figures
 
 - `figures/fig06_ablation.png`
 - `figures/fig07_leakage.png`
+- `figures/fig08_test_comparison.png`
+- `figures/fig09_confusion.png`
+- `figures/fig10_calibration.png`
+- `figures/fig11_importance.png`
+- `figures/fig12_slices.png`
