@@ -1,6 +1,6 @@
 PY := .venv/bin/python
 
-.PHONY: install eda all test
+.PHONY: install eda model all test
 
 install:
 	python3 -m venv .venv
@@ -9,7 +9,10 @@ install:
 eda:
 	$(PY) -m src.eda
 
-all: eda
+model:
+	$(PY) -m src.model
+
+all: eda model
 
 test:
 	$(PY) -m pytest -q
