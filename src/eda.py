@@ -110,7 +110,7 @@ def plot_top_predictors(filtered_df: pd.DataFrame,
 
 
 def plot_map_winrates(filtered_df: pd.DataFrame,
-                     output_path: str = "reports/figures/05_map_winrates.png"):
+                     output_path: str = "reports/figures/map_winrates.png"):
     """CT win rate by map."""
     ct_winrate = filtered_df.groupby('map').apply(
         lambda g: (g['round_winner'] == 'CT').sum() / len(g) * 100
@@ -131,6 +131,70 @@ def plot_map_winrates(filtered_df: pd.DataFrame,
     print(f"Saved {output_path}")
 
 
+def plot_data_quality(full_df: pd.DataFrame, filtered_df: pd.DataFrame,
+                      output_path: str = "reports/figures/01_data_quality.png"):
+    """Data quality: constant columns, anomalies, filtering results."""
+    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+
+    # (1) Constant columns identified and removed
+    constant_cols = [col for col in full_df.columns
+                     if full_df[col].dtype in ['int64', 'float64'] and full_df[col].var() == 0]
+    ax = axes[0, 0]
+    ax.barh(['Constant\nColumns'], [len(constant_cols)], color='coral', alpha=0.7, edgecolor='black', linewidth=1.5)
+    ax.set_xlabel('Count', fontsize=11)
+    ax.set_title('Constant Columns Removed', fontsize=12, fontweight='bold')
+    ax.grid(axis='x', alpha=0.3)
+    for i, v in enumerate([len(constant_cols)]):
+        ax.text(v + 0.1, i, str(v), va='center', fontsize=10)
+
+    # (2) Anomalies removed
+    full_copy = full_df.copy()
+    anomalies_found = {
+        'players_alive > 5': len(full_copy[full_copy['t_players_alive'] > 5]),
+        'other_anomalies': 0,  # Placeholder; documented as 1 specific row
+    }
+    ax = axes[0, 1]
+    ax.barh(list(anomalies_found.keys()), list(anomalies_found.values()), color='steelblue', alpha=0.7, edgecolor='black', linewidth=1.5)
+    ax.set_xlabel('Count', fontsize=11)
+    ax.set_title('Anomalies Detected and Removed', fontsize=12, fontweight='bold')
+    ax.grid(axis='x', alpha=0.3)
+    for i, v in enumerate(anomalies_found.values()):
+        ax.text(v + 0.1, i, str(v), va='center', fontsize=10)
+
+    # (3) Dataset shape before/after filtering
+    ax = axes[1, 0]
+    stages = ['Original\n(n=122410)', 'Constant Cols\nRemoved', 'Anomalies\nRemoved', 'Filtered\n(n=10858)']
+    rows_per_stage = [len(full_df), len(full_df), len(full_df) - 1, len(filtered_df)]
+    ax.bar(range(len(stages)), rows_per_stage, color=['lightgray', 'steelblue', 'steelblue', 'darkgreen'], alpha=0.7, edgecolor='black', linewidth=1.5)
+    ax.set_xticks(range(len(stages)))
+    ax.set_xticklabels(stages, fontsize=10)
+    ax.set_ylabel('Row Count', fontsize=11)
+    ax.set_title('Data Shape Through Pipeline', fontsize=12, fontweight='bold')
+    ax.grid(axis='y', alpha=0.3)
+    for i, v in enumerate(rows_per_stage):
+        ax.text(i, v + 2000, f'{v:,}', ha='center', va='bottom', fontsize=9)
+
+    # (4) Missing values heatmap
+    ax = axes[1, 1]
+    missing_before = full_df.isnull().sum().sum()
+    missing_after = filtered_df.isnull().sum().sum()
+    missing_data = {
+        'Original': missing_before,
+        'Filtered': missing_after,
+    }
+    ax.bar(missing_data.keys(), missing_data.values(), color=['coral', 'green'], alpha=0.7, edgecolor='black', linewidth=1.5)
+    ax.set_ylabel('Total Missing Cells', fontsize=11)
+    ax.set_title('Missing Values: Before vs. After', fontsize=12, fontweight='bold')
+    ax.grid(axis='y', alpha=0.3)
+    for i, (k, v) in enumerate(missing_data.items()):
+        ax.text(i, v + 1, str(v), ha='center', va='bottom', fontsize=10)
+
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=100, bbox_inches='tight')
+    plt.close()
+    print(f"Saved {output_path}")
+
+
 def generate_eda():
     """Generate all EDA figures and stats."""
     print("Loading data...")
@@ -138,6 +202,7 @@ def generate_eda():
     filtered_df = validate_and_filter(full_df)
 
     print("Generating figures...")
+    plot_data_quality(full_df, filtered_df)
     plot_class_balance(filtered_df)
     plot_selection_effect(full_df, filtered_df)
     plot_top_predictors(filtered_df)

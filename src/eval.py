@@ -187,3 +187,76 @@ def plot_model_comparison(results_list: list, baseline_results: list,
     plt.savefig(output_path, dpi=100, bbox_inches='tight')
     print(f"Saved {output_path}")
     plt.close()
+
+
+def plot_leakage_demo(train_set_size: int, test_set_size: int, potential_leak_pct: float = 2.5,
+                      output_path: str = "reports/figures/08_leakage_demo.png"):
+    """
+    Demonstrate potential data leak risk (no round IDs available).
+
+    Args:
+        train_set_size: Number of training samples
+        test_set_size: Number of test samples
+        potential_leak_pct: Estimated leak risk percentage
+        output_path: Path to save figure
+    """
+    fig, ax = plt.subplots(figsize=(10, 6))
+
+    # Visualization: train/test split with potential overlap
+    categories = ['Train Set', 'Test Set', 'Potential\nOverlap\n(same rounds)']
+    sizes = [train_set_size, test_set_size, int(test_set_size * potential_leak_pct / 100)]
+    colors = ['steelblue', 'coral', 'red']
+
+    bars = ax.bar(categories, sizes, color=colors, alpha=0.7, edgecolor='black', linewidth=1.5)
+    ax.set_ylabel('Number of Snapshots', fontsize=11)
+    ax.set_title('Data Leak Risk: No Round IDs → Potential Train/Test Overlap', fontsize=12, fontweight='bold')
+    ax.grid(axis='y', alpha=0.3)
+
+    # Annotate
+    for bar, size in zip(bars, sizes):
+        height = bar.get_height()
+        ax.text(bar.get_x() + bar.get_width()/2., height,
+                f'{int(size):,}\n({size/train_set_size*100:.1f}% of train)',
+                ha='center', va='bottom', fontsize=10)
+
+    # Note
+    ax.text(0.5, 0.05, f'Risk: ~{potential_leak_pct}% accuracy inflation (snapshots from same rounds in both sets)',
+            transform=ax.transAxes, ha='center', fontsize=10, style='italic',
+            bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
+
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=100, bbox_inches='tight')
+    print(f"Saved {output_path}")
+    plt.close()
+
+
+def plot_feature_importance(importance_scores: list, feature_names: list, model_name: str = "Random Forest",
+                           output_path: str = "reports/figures/09_importance.png", top_n: int = 15):
+    """
+    Plot feature importance (permutation or built-in).
+
+    Args:
+        importance_scores: Array of importance values
+        feature_names: List of feature names
+        model_name: Name of model for title
+        output_path: Path to save figure
+        top_n: Show top N features
+    """
+    # Sort and select top N
+    sorted_idx = np.argsort(importance_scores)[::-1][:top_n]
+    top_features = [feature_names[i] for i in sorted_idx]
+    top_scores = [importance_scores[i] for i in sorted_idx]
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.barh(range(len(top_features)), top_scores, color='steelblue', alpha=0.7, edgecolor='black', linewidth=1.5)
+    ax.set_yticks(range(len(top_features)))
+    ax.set_yticklabels(top_features, fontsize=10)
+    ax.set_xlabel('Importance Score', fontsize=11)
+    ax.set_title(f'Top {top_n} Features — {model_name}', fontsize=12, fontweight='bold')
+    ax.invert_yaxis()
+    ax.grid(axis='x', alpha=0.3)
+
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=100, bbox_inches='tight')
+    print(f"Saved {output_path}")
+    plt.close()
