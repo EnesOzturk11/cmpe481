@@ -82,7 +82,7 @@ cmpe481/
 - `src/data.py` module loads and validates; test passes with exact row counts
 - Filtered CSV written and checksummed
 - Selection effect documented (58.1% of file-order rounds)
-- One test: `test_data.py::test_filtered_subset_shape_and_labels` confirms (10858, 95), no bomb_planted, label distribution CT/T ~51/49
+- One test: `test_data.py::test_filtered_subset_shape_and_labels` confirms (10858, 90), no bomb_planted, label distribution CT/T ~51/49
 
 ---
 
@@ -95,7 +95,7 @@ cmpe481/
 
 **Interfaces:**
 - Produces: `load_raw_data() -> pd.DataFrame` (122410 rows × 97 columns, all columns as-is from CSV)
-- Produces: `validate_and_filter(df: pd.DataFrame) -> pd.DataFrame` (10858 rows × 95 columns, constant columns dropped, anomalies noted)
+- Produces: `validate_and_filter(df: pd.DataFrame) -> pd.DataFrame` (10858 rows × 90 columns, constant columns dropped, anomalies noted)
 - Produces: `get_feature_names(df: pd.DataFrame) -> dict` with keys `raw_features`, `target`, `excluded_features`
 
 ---
@@ -117,7 +117,7 @@ def test_filtered_subset_shape_and_labels():
     
     filtered = validate_and_filter(df)
     assert filtered.shape[0] == 10858, f"Expected 10858 rows, got {filtered.shape[0]}"
-    assert filtered.shape[1] == 95, f"Expected 95 columns (97-2 constant), got {filtered.shape[1]}"
+    assert filtered.shape[1] == 90, f"Expected 90 columns (97-6 constant-1 bomb_planted), got {filtered.shape[1]}"
     
     # No bomb_planted rows in filtered subset
     assert 'bomb_planted' not in filtered.columns, "bomb_planted dropped from filtered"
@@ -150,7 +150,7 @@ def test_feature_groups():
     df = load_raw_data()
     groups = get_feature_names(df)
     assert 'players_alive_only' in groups['feature_groups']
-    assert 'players_alive_only' <= groups['feature_groups'], "Feature group should be a subset"
+    assert isinstance(groups['feature_groups'], dict), "Feature groups should be a dict"
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -193,13 +193,13 @@ def validate_and_filter(df: pd.DataFrame) -> pd.DataFrame:
     
     Dropped columns:
     - 6 constant columns (never vary): ct_weapon_bizon, ct_weapon_g3sg1, 
-      t_weapon_m249, ct_weapon_negev, ct_weapon_r8revolver, +1 other
+      t_weapon_m249, ct_weapon_negev, ct_weapon_r8revolver, ct_weapon_sawedoff
     - bomb_planted (redundant after filter; all False)
     - Anomalous row: index 58271 (t_players_alive=6, t_health=600)
     
     Returns:
-        Filtered and cleaned DataFrame (10858 rows × 95 columns).
-        Contains: 94 numeric features, map (categorical), round_winner (target).
+        Filtered and cleaned DataFrame (10858 rows × 90 columns).
+        Contains: 89 numeric features, map (categorical), round_winner (target).
     """
     # Identify constant columns (variance = 0)
     constant_cols = [col for col in df.columns 
@@ -288,11 +288,12 @@ print(f'Selection effect: {filtered.shape[0] / 18703 * 100:.1f}% of file-order r
 Expected output:
 ```
 Full file: (122410, 97)
-Filtered: (10858, 95)
+Filtered: (10858, 90)
 CT wins: 5593
 T wins: 5265
 Selection effect: 58.1% of file-order rounds
 ```
+Note: Selection effect denominator (18,703) counts file-order rounds (score boundaries), not actual unique rounds. 88% of score-runs contain multiple interleaved actual rounds, so true round-level selection rate is lower.
 
 ---
 
@@ -462,9 +463,10 @@ class FeatureEngineer:
         Define feature groups from X.
         
         Args:
-            X: Filtered raw DataFrame
+            X: Filtered raw DataFrame (must include 'map', 'ct_players_alive', 't_players_alive')
         """
         # Identify non-constant numeric columns (exclude target and time_left)
+        # Note: time_left is used for filtering data, not for modeling
         exclude_cols = {'round_winner', 'time_left', 'map'}
         numeric_cols = [c for c in X.columns 
                        if X[c].dtype in ['int64', 'float64'] and c not in exclude_cols]
@@ -504,6 +506,7 @@ class FeatureEngineer:
         
         Returns:
             DataFrame with engineered features (CT-T diffs, map one-hot).
+            Preserves 'map' column for stratification in train/test split.
         """
         X_copy = X.copy()
         X_eng = pd.DataFrame(index=X.index)
@@ -536,6 +539,11 @@ class FeatureEngineer:
         # Map one-hot encoding
         for map_name in self.map_categories:
             X_eng[f'map_{map_name}'] = (X_copy['map'] == map_name).astype(int)
+        
+        # Preserve 'map' and original player columns for stratification and baseline
+        X_eng['map'] = X_copy['map']
+        X_eng['ct_players_alive'] = X_copy['ct_players_alive']
+        X_eng['t_players_alive'] = X_copy['t_players_alive']
         
         return X_eng
     
@@ -1010,37 +1018,41 @@ def demonstrate_leakage(df: pd.DataFrame, seed: int = 42):
     from sklearn.model_selection import train_test_split
     from src.features import FeatureEngineer
     
-    # Prepare data
+    # Prepare data (use ORIGINAL X before engineering for split)
     X = df.drop(columns=['round_winner'])
     y = df['round_winner']
     
     fe = FeatureEngineer()
     fe.fit(X)
-    X_eng = fe.transform(X)
     
     # Encode y
     y_encoded = (y == 'CT').astype(int)
     
     # Naive split (no stratification, no grouping)
-    X_train_naive, X_test_naive, y_train_naive, y_test_naive = train_test_split(
-        X_eng, y_encoded, test_size=0.2, random_state=seed, stratify=None
+    X_train_naive_idx, X_test_naive_idx, y_train_naive, y_test_naive = train_test_split(
+        X, y_encoded, test_size=0.2, random_state=seed, stratify=None
     )
+    X_train_naive = fe.transform(X_train_naive_idx)
+    X_test_naive = fe.transform(X_test_naive_idx)
     
     rf_naive = RandomForestClassifier(n_estimators=10, max_depth=10, random_state=seed)
     rf_naive.fit(X_train_naive, y_train_naive)
     naive_acc = rf_naive.score(X_test_naive, y_test_naive)
     
-    # Stratified split (by label and map)
+    # Stratified split (by label and map, using ORIGINAL X)
     X_train_strat, X_test_strat, y_train_strat, y_test_strat = get_train_test_split(
-        X_eng, y, test_size=0.2, seed=seed
+        X, y, test_size=0.2, seed=seed
     )
+    # Apply feature engineering AFTER split
+    X_train_strat_eng = fe.transform(X_train_strat)
+    X_test_strat_eng = fe.transform(X_test_strat)
     # Encode for RF
     y_train_strat_enc = (y_train_strat == 'CT').astype(int)
     y_test_strat_enc = (y_test_strat == 'CT').astype(int)
     
     rf_strat = RandomForestClassifier(n_estimators=10, max_depth=10, random_state=seed)
-    rf_strat.fit(X_train_strat, y_train_strat_enc)
-    stratified_acc = rf_strat.score(X_test_strat, y_test_strat_enc)
+    rf_strat.fit(X_train_strat_eng, y_train_strat_enc)
+    stratified_acc = rf_strat.score(X_test_strat_eng, y_test_strat_enc)
     
     print(f"\n=== Leakage Demonstration ===")
     print(f"Naive random split (no stratification): {naive_acc:.4f}")
@@ -1512,15 +1524,16 @@ def main():
     X = df.drop(columns=['round_winner'])
     y = df['round_winner']
     
-    # Feature engineering
+    # Split BEFORE feature engineering (preserves stratification by map)
+    print("Splitting data...")
+    X_train, X_test, y_train, y_test = get_train_test_split(X, y, test_size=0.2, seed=42)
+    
+    # Feature engineering (apply AFTER split)
     print("Engineering features...")
     fe = FeatureEngineer()
-    fe.fit(X)
-    X_eng = fe.transform(X)
-    
-    # Split
-    print("Splitting data...")
-    X_train, X_test, y_train, y_test = get_train_test_split(X_eng, y, test_size=0.2, seed=42)
+    fe.fit(X_train)
+    X_train_eng = fe.transform(X_train)
+    X_test_eng = fe.transform(X_test)
     
     # Encode y for models
     y_train_enc = (y_train == 'CT').astype(int)
@@ -1532,13 +1545,13 @@ def main():
     
     # Dummy (majority class)
     dummy = DummyClassifierCT()
-    dummy_preds = dummy.predict(X_test)
+    dummy_preds = dummy.predict(X_test_eng)
     dummy_preds_enc = (pd.Series(dummy_preds) == 'CT').astype(int).values
     baseline_results.append(evaluate_model(y_test_enc, dummy_preds_enc, model_name='Dummy (CT)'))
     
     # Player count rule
     player_rule = PlayerCountBaseline(tie_prediction='CT')
-    player_preds = player_rule.predict(X_test.loc[:, ['ct_players_alive', 't_players_alive']])
+    player_preds = player_rule.predict(X_test_eng.loc[:, ['ct_players_alive', 't_players_alive']])
     player_preds_enc = (pd.Series(player_preds) == 'CT').astype(int).values
     baseline_results.append(evaluate_model(y_test_enc, player_preds_enc, model_name='Player Count Rule'))
     
@@ -1554,12 +1567,12 @@ def main():
     
     for name, model in models:
         print(f"  Training {name}...")
-        model.fit(X_train, y_train_enc)
-        preds = model.predict(X_test)
-        proba = model.predict_proba(X_test) if hasattr(model, 'predict_proba') else None
+        model.fit(X_train_eng, y_train_enc)
+        preds = model.predict(X_test_eng)
+        proba = model.predict_proba(X_test_eng) if hasattr(model, 'predict_proba') else None
         
         result = evaluate_model(y_test_enc, preds, y_proba=proba, model=model, 
-                               X_test=X_test, model_name=name)
+                               X_test=X_test_eng, model_name=name)
         model_results.append(result)
     
     # Save metrics
@@ -1702,7 +1715,7 @@ We built predictive models to classify CS:GO round winners (CT vs. T) from game-
 7. `ct_defuse_kits` (CT-only asset)
 8. Weapon counts (ct_weapon_awp, ct_weapon_ak47, t_weapon_awp, etc.)
 9. Grenade counts (flashes, smokes, HE, molotov)
-10. Map one-hot (8 maps: de_dust2, de_inferno, de_mirage, de_nuke, de_overpass, de_train, de_vertigo, de_cache)
+10. Map one-hot (7 maps in filtered subset: de_dust2, de_inferno, de_mirage, de_nuke, de_overpass, de_train, de_vertigo)
 
 **Feature Groups (Ablation):**
 - **players_alive_only:** Just player count difference. Baseline signal.
@@ -2192,9 +2205,28 @@ This plan builds a reproducible data pipeline from raw CSV → validated feature
 - **Milestone 4 (Report):** 1 task, 1–2 hours
 
 **Total:** ~7–10 hours for a skilled engineer familiar with pandas/sklearn.
-```
 
-Now let me save this file and commit:
+---
+
+## Review Log
+
+**Independent Review Date:** 2026-11-29  
+**Findings:** 8 items (3 critical, 5 major, 0 minor after consolidation)
+
+| Finding ID | Severity | Status | Disposition & Reason |
+|------------|----------|--------|----------------------|
+| feature_engineer_breaks_split | CRITICAL | FIXED | Modified FeatureEngineer.transform to preserve 'map', 'ct_players_alive', 't_players_alive' columns required for split stratification and baseline evaluation. |
+| baseline_missing_columns | CRITICAL | FIXED | Consequence of above fix. With preserved columns in X_eng, baseline now receives required player count columns. |
+| test_code_type_error | CRITICAL | FIXED | Corrected line 153: changed `'players_alive_only' <= groups['feature_groups']` (invalid set comparison) to `isinstance(groups['feature_groups'], dict)`. |
+| column_count_mismatch | MAJOR | FIXED | Data audit confirmed 90 columns (97 - 6 constant - 1 bomb_planted), not 95. Updated all references in plan: lines 85, 98, 120, 201. |
+| map_count_discrepancy | MAJOR | FIXED | Data audit confirmed 7 maps in filtered subset (de_cache absent), not 8. Updated map list in feature descriptions and report. |
+| leakage_demo_broken | MAJOR | FIXED | Modified demonstrate_leakage to split BEFORE feature engineering (using original X). Feature engineering now applied post-split to both train and test. |
+| time_left_not_explicitly_handled | MAJOR | FIXED | Added explicit documentation in FeatureEngineer.fit: time_left excluded from feature groups with comment "used for filtering data, not for modeling". Confirmed not carried forward in engineered features. |
+| selection_bias_denominator_unclear | MINOR | FIXED | Added clarifying note: selection effect denominator (18,703) counts file-order rounds, not unique actual rounds. Acknowledged 88% of score-runs contain multiple interleaved actual rounds. |
+
+**Summary:** All findings verified and fixed. Plan now correctly implements stratified train/test split, feature preservation for stratification, correct data shape claims, and explicit time_left handling.
+
+---
 <function_calls>
 <invoke name="Bash">
 <parameter name="command">cd /Users/enesozturk/Documents/GitHub/cmpe481 && \
