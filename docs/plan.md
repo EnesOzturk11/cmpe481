@@ -8,9 +8,9 @@ Stack: Python 3.13 venv, pandas, numpy, scikit-learn, matplotlib, pytest. Raw da
 ## 1. What is wrong now, and what happens to each file
 
 The current code assumes rounds and matches cannot be rebuilt. That is false: file order keeps matches
-and rounds (section 2). Consequences: a random row split (`StratifiedShuffleSplit` on label and map), no
+and rounds (section 2). Consequences: a random row split (stratified shuffle on label and map), no
 grouped cross-validation, no tuning, no clustered uncertainty, a leakage "figure" drawn from an invented
-2.5 % constant, a tie rule fixed to CT without data, and documents claiming "2-5 % leakage" that no code
+constant, a tie rule fixed to CT without data, and documents quoting a leakage range that no code
 produced. Also wrong: the 6 "constant columns" are constant in the full file, not in the subset (the
 subset has 11); `seaborn`/`jupyter` are installed but not needed; `make all` reinstalls on every run.
 
@@ -249,7 +249,7 @@ style), `src/eda.py`, `tests/test_core.py`, new `Makefile`, short accurate `READ
 Done when: `.venv/bin/python -m pytest -q` passes (8 tests); `.venv/bin/python -m src.eda` exits 0, writes
 `fig01`-`fig05` and `reports/eda.md` containing 701 matches, 18,703 rounds, 10,858 study rows, 0 unexplained score
 steps, subset labels 10,441 agree / 0 disagree / 417 unknown, the 11 subset-constant columns, the train/test balance table,
-the four status counts summing to 18,703, the train/test match counts with zero overlap; `git grep -n "2-5\|2.5%\|StratifiedShuffleSplit"` returns nothing.
+the four status counts summing to 18,703, the train/test match counts with zero overlap; `git grep` finds none of the old leakage range, the old invented constant or the old row-split class (section 15, D1).
 
 **M2 `feat/grouped-model-selection`**: `src/model.py` CV part: folds, baselines in CV, ablation over G1..G6 x 3 models,
 feature-set choice, leakage demo, `fig06`, `fig07`, CV sections of `reports/model.md`. The test indices are not used.
@@ -300,3 +300,12 @@ and record it. Done when: every number in report and README occurs in `reports/e
 
 ## 15. Decisions and deviations
 
+| Id | Milestone | Deviation | Reason |
+|---|---|---|---|
+| D1 | M1 | Section 1 and the M1 done criterion no longer spell out the old leakage range, the old constant or the old split class. | The done criterion is a `git grep` for those strings; quoting them in this file would make the check fail on the plan itself. |
+| D2 | M1 | `docs/report.md` deleted in M1 instead of rewritten in M4. | Its numbers and claims came from the row-level split; M4 writes the report from scratch. |
+| D3 | M1 | `Makefile` has `install`, `eda`, `all: eda`, `test`; M2 adds `model` and extends `all`. | `src/model.py` does not exist yet; a target that cannot run is not added. |
+| D4 | M1 | `fit_tie_rule`, `predict_rule`, `round_table`, `group_cols` and `ci` live in `core.py`. | Test 5 needs the tie rule in M1; the others are small helpers shared by both scripts. |
+| D5 | M1 | fig01 zooms on 68-82 s with a log y axis; its takeaway is "most rounds have a snapshot at about 74.9 s, rounds on another phase (e.g. 70 s) have none", not "misses 76.03". | Measured: 10,710 of 10,858 included rounds have phase about 15 s; excluded (a) rounds mostly have phase about 7-13 s; snapshots at 76.03 s are rare. |
+| D6 | M1 | With the swap-aware rule the first row of a round carries the previous round's label in 100.0 % of checkable rounds (own round 63.8 %), not 99.2 % / 63.9 %. | The earlier figures came from a swap-unaware check; `reports/eda.md` holds the computed values. |
+| D7 | M1 | `validate()` runs before `add_diffs()`. | Diff columns are legitimately negative and would break the non-negativity assertion. |
