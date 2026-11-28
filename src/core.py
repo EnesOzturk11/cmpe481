@@ -192,6 +192,13 @@ def holdout(sub):
     return next(cv.split(sub, sub.round_winner, sub.match_id))
 
 
+def cv_folds(train):
+    """The 5 match-grouped, label-stratified folds of the training part (positions into `train`),
+    computed once and shared by every model, feature group and baseline."""
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
+    return list(cv.split(train, train.round_winner, train.match_id))
+
+
 def fit_tie_rule(alive_diff, y):
     """Side predicted on equal players alive: majority among training ties, else the overall majority."""
     y = pd.Series(np.asarray(y))
