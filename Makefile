@@ -1,40 +1,15 @@
-.PHONY: all test clean install help
+PY := .venv/bin/python
 
-PYTHON := .venv/bin/python
-PIP := .venv/bin/pip
+.PHONY: install eda all test
 
-help:
-	@echo "CS:GO Round Winner Prediction - Makefile"
-	@echo "========================================"
-	@echo "make install    - Install dependencies into venv"
-	@echo "make test       - Run pytest suite"
-	@echo "make all        - Run full analysis (data → features → train → eval)"
-	@echo "make clean      - Remove outputs (figures, metrics, .pyc)"
-	@echo "make help       - Show this help"
+install:
+	python3 -m venv .venv
+	$(PY) -m pip install -r requirements.txt
 
-.venv:
-	python -m venv .venv
+eda:
+	$(PY) -m src.eda
 
-install: .venv
-	$(PIP) install -r requirements.txt
+all: eda
 
-test: install
-	$(PYTHON) -m pytest tests/ -v
-
-all: clean install
-	mkdir -p reports/figures
-	$(PYTHON) -m src.eda
-	$(PYTHON) -m src.train
-	@echo ""
-	@echo "=== Analysis Complete ==="
-	@echo "Outputs:"
-	@echo "  - Reports: docs/EDA.md, docs/report.md"
-	@echo "  - Metrics: reports/metrics.json"
-	@echo "  - Figures: reports/figures/*.png"
-
-clean:
-	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
-	find . -type f -name "*.pyc" -delete 2>/dev/null || true
-	rm -rf .pytest_cache 2>/dev/null || true
-	rm -f reports/metrics.json 2>/dev/null || true
-	rm -f reports/figures/*.png 2>/dev/null || true
+test:
+	$(PY) -m pytest -q
