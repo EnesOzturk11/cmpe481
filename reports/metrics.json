@@ -1,0 +1,103 @@
+{
+  "baselines": [
+    {
+      "model": "Dummy (CT)",
+      "accuracy": 0.5151933701657458,
+      "f1_macro": 0.34001823154056515,
+      "confusion_matrix": [
+        [
+          0,
+          1053
+        ],
+        [
+          0,
+          1119
+        ]
+      ],
+      "tn": 0,
+      "fp": 1053,
+      "fn": 0,
+      "tp": 1119
+    },
+    {
+      "model": "Player Count Rule",
+      "accuracy": 0.666206261510129,
+      "f1_macro": 0.6352239283095836,
+      "confusion_matrix": [
+        [
+          407,
+          646
+        ],
+        [
+          79,
+          1040
+        ]
+      ],
+      "tn": 407,
+      "fp": 646,
+      "fn": 79,
+      "tp": 1040
+    }
+  ],
+  "models": [
+    {
+      "model": "Logistic Regression",
+      "accuracy": 0.7472375690607734,
+      "f1_macro": 0.7469358286012251,
+      "confusion_matrix": [
+        [
+          774,
+          279
+        ],
+        [
+          270,
+          849
+        ]
+      ],
+      "tn": 774,
+      "fp": 279,
+      "fn": 270,
+      "tp": 849
+    },
+    {
+      "model": "Decision Tree",
+      "accuracy": 0.6795580110497238,
+      "f1_macro": 0.6795446971925989,
+      "confusion_matrix": [
+        [
+          731,
+          322
+        ],
+        [
+          374,
+          745
+        ]
+      ],
+      "tn": 731,
+      "fp": 322,
+      "fn": 374,
+      "tp": 745
+    },
+    {
+      "model": "Random Forest",
+      "accuracy": 0.7495395948434622,
+      "f1_macro": 0.748371268910999,
+      "confusion_matrix": [
+        [
+          740,
+          313
+        ],
+        [
+          231,
+          888
+        ]
+      ],
+      "tn": 740,
+      "fp": 313,
+      "fn": 231,
+      "tp": 888
+    }
+  ],
+  "test_set_size": 2172,
+  "train_set_size": 8686
+}
