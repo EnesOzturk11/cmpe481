@@ -233,4 +233,4 @@ def style():
     plt.rcParams.update({"figure.dpi": 150, "savefig.dpi": 150, "savefig.bbox": "tight",
                          "font.size": 9, "axes.titlesize": 10, "axes.spines.top": False,
                          "axes.spines.right": False, "axes.grid": True, "grid.color": "#E5E5E5",
-                         "grid.linewidth": 0.6, "axes.axisbelow": True, "legend.frameon": False})
+                         "grid.linewidth": 0.6, "axes.axisbelow": True, "legend.frameon": False, "figure.constrained_layout.use": True})
