@@ -37,8 +37,8 @@ def win_share(d, by):
 
 def dots(ax, t, x, color, labels):
     """Dot + CI per category on a numeric x axis; tick labels carry the category and its n."""
-    ax.errorbar(x, t.share, yerr=[t.share - t.lo, t.hi - t.share], fmt="o", color=color, ms=6,
-                elinewidth=1.5, capsize=0)
+    ax.errorbar(x, t.share, yerr=[t.share - t.lo, t.hi - t.share], fmt="o", color=color, ms=3.5,
+                elinewidth=2.5, capsize=0)
     ax.axhline(0.5, color=core.GRAY, lw=0.8, ls=":")
     ax.set_xticks(x)
     ax.set_xticklabels([f"{lab}\nn={n:,}" for lab, n in zip(labels, t.n)], fontsize=7)
@@ -60,13 +60,13 @@ def fig01(df):
     top = a.get_ylim()[1]
     a.axvspan(115, 175, color="#E5E5E5", zorder=0)
     a.text(145, top * 0.97, "freeze time\n(freeze + 155,\ncapped at 175)", ha="center", va="top", fontsize=7)
-    a.axvspan(74, 76, color="#D55E00", alpha=0.35, zorder=0)
+    a.axvspan(74, 76, color="#BBBBBB", zorder=0)
     a.annotate("74-76 s left\n= 40 s elapsed", (74, top * 0.85), xytext=(8, top * 0.85), fontsize=7, va="center",
-               arrowprops=dict(arrowstyle="->", color="#D55E00"))
+               arrowprops=dict(arrowstyle="->", color="#333333"))
     a.set(xlabel="time_left (s)", ylabel="Snapshots per 1-s bin", xlim=(0, 176))
     z = d[d.time_left.between(68, 82)]
     b.hist(z.time_left, bins=np.arange(68, 82.001, 0.05), color="#4D4D4D")
-    b.axvspan(74, 76, color="#D55E00", alpha=0.35, zorder=0)
+    b.axvspan(74, 76, color="#BBBBBB", zorder=0)
     b.set(xlabel="time_left (s), 0.05-s bins", ylabel="Snapshots (log scale)", xlim=(68, 82), yscale="log")
     fig.suptitle("Snapshots follow a 20-s grid: most rounds have one at about 74.9 s left,\n"
                  "rounds on another phase (e.g. 70 s) have none in the window", x=0.02, ha="left", fontsize=10)
@@ -126,7 +126,9 @@ def fig04(tr):
     dots(ax, t, t.cat, core.CT, [signed(c) for c in t.cat])
     ax.set(xlabel="Players alive, CT minus T", ylabel="CT win share", ylim=(-0.05, 1.05))
     ax.set_title("Each extra player alive shifts the win share; ties stay near 50%", loc="left")
-    caption(fig, CI_NOTE + " Training rows only.")
+    one = ", ".join(signed(c) for c in t.cat[(t.share == 0) | (t.share == 1)])
+    caption(fig, CI_NOTE + " Training rows only." + (f"\nBins {one} have a single outcome, so their percentile "
+                                                    "interval has zero width; it does not mean certainty." if one else ""))
     fig.savefig(FIG / "fig04_alive_diff.png")
     plt.close(fig)
 
@@ -204,6 +206,9 @@ def main():
         ("time_left rises inside a round: unexplained", v["rise_unexplained"], 0),
         ("rounds whose rows after the first share one label", f"{v['rounds_one_label']:.0%}", "100%"),
         ("exact duplicate rows, full file / study subset", f"{v['dup_full']:,} / {v['dup_study']}", "kept / 0"),
+        ("full-file duplicates with time_left > 115 (freeze time)", f"{v['dup_freeze']:.2%}", "reported"),
+        ("groups of identical rows / groups spanning more than one round",
+         f"{v['dup_groups']:,} / {v['dup_groups_multi_round']}", "reported"),
     ], columns=["check", "observed", "required"])
 
     text = f"""# EDA and data validation

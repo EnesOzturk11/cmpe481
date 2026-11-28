@@ -17,10 +17,14 @@ ablation, leakage demonstration, test evaluation). Figures: `reports/figures/fig
 
 ## Data
 
-Kaggle dataset "CS:GO Round Winner Classification" (122,410 snapshots, 97 columns, professional matches from
-2019-2020). Download `csgo_round_snapshots.csv` and place it at `data/raw/csgo_round_snapshots.csv` (git-ignored).
+Kaggle dataset "CS:GO Round Winner Classification"
+(<https://www.kaggle.com/datasets/christianlillelund/csgo-round-winner-classification>; 122,410 snapshots, 97 columns,
+professional matches from 2019-2020). Download `csgo_round_snapshots.csv` and place it at `data/raw/csgo_round_snapshots.csv` (git-ignored).
 
 ## Setup and run
+
+Requires Python 3.13 (developed on 3.13.5). `requirements.txt` pins the direct dependencies only; their own
+dependencies (for example joblib, threadpoolctl, pillow) are resolved by pip at install time.
 
 ```bash
 make install   # python3 -m venv .venv, then .venv/bin/python -m pip install -r requirements.txt
@@ -31,6 +35,17 @@ make test      # pytest; the raw-file test skips when the CSV is absent
 `make all` regenerates every number and figure from the raw CSV in about 140 s on a laptop (measured with
 `time make all`: real 140.22 s; the EDA part takes a few seconds, the rest is the model script). Seeds are fixed
 (42) and two runs give byte-identical outputs.
+
+## Limitations
+
+- Selection effect: only 58.1% of rounds have a qualifying snapshot; results hold only for rounds still running
+  without a planted bomb about 40 s in.
+- Predictive association only; no causal claims (for example about the first kill).
+- Professional CS:GO from 2019-2020 only; no generalisation to CS2, the current meta or amateur play.
+- Team identities are unknown, so two maps of the same series can fall on both sides of the split.
+- Snapshots come every 20 s, so the exclusion reason of some rounds (bomb plant or round end) is not exact.
+
+Details: section 9 of the report.
 
 ## Files
 

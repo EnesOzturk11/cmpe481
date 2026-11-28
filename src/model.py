@@ -150,6 +150,7 @@ def fig07(lk):
 
 
 BONF = 100 - 5 / 6  # 6 paired accuracy differences: Bonferroni-width interval, 99.17 %
+BONF_BRIER = 100 - 5 / 3  # 3 paired Brier differences between models: 98.33 %
 PAIRS = [("LR", "DT"), ("LR", "RF"), ("DT", "RF")]
 
 
@@ -207,18 +208,14 @@ def fmt_ci(v, lo, hi, sign=""):
     return f"{v:{sign}.3f} [{lo:{sign}.3f}, {hi:{sign}.3f}]"
 
 
-def diffs(ev, metric, pairs):
-    """Paired differences a - b on the same resamples, with 95 % and Bonferroni-width intervals."""
+def diffs(ev, metric, pairs, bonf):
+    """Paired differences a - b on the same resamples, with 95 % and Bonferroni-width (`bonf` %) intervals."""
     rows = []
     for a, b in pairs:
         d = ev["boot"][metric][a] - ev["boot"][metric][b]
         rows.append({"a": a, "b": b, "diff": ev["point"][metric][a] - ev["point"][metric][b],
-                     "lo": core.ci(d)[0], "hi": core.ci(d)[1], "blo": core.ci(d, BONF)[0], "bhi": core.ci(d, BONF)[1]})
+                     "lo": core.ci(d)[0], "hi": core.ci(d)[1], "blo": core.ci(d, bonf)[0], "bhi": core.ci(d, bonf)[1]})
     return pd.DataFrame(rows)
-
-
-def name_color(k):
-    return core.MODEL_COLORS.get(k, core.GRAY)
 
 
 def fig08(ev, dacc, ref, final):
@@ -228,8 +225,8 @@ def fig08(ev, dacc, ref, final):
     for metric, off, face in (("accuracy", 0.14, None), ("macro-F1", -0.14, "white")):
         for k, yi in zip(names, yy):
             v, (lo, hi) = ev["point"][metric][k], core.ci(ev["boot"][metric][k])
-            a.errorbar(v, yi + off, xerr=[[v - lo], [hi - v]], fmt="o", color=name_color(k), ms=5, capsize=0,
-                       mfc=face or name_color(k), label=metric if k == names[-1] else None)
+            a.errorbar(v, yi + off, xerr=[[v - lo], [hi - v]], fmt="o", color=core.MODEL_COLORS[k], ms=5, capsize=0,
+                       mfc=face or core.MODEL_COLORS[k], label=metric if k == names[-1] else None)
     a.set_yticks(yy, names)
     a.set(xlabel="Test score (accuracy or macro-F1)", xlim=(0.3, 0.8))
     leg = a.legend(loc="lower left", fontsize=7, handletextpad=0.2)
@@ -238,9 +235,9 @@ def fig08(ev, dacc, ref, final):
     t = dacc[dacc.b == ref].iloc[::-1]
     yd = np.arange(len(t))
     for yi, r in zip(yd, t.itertuples()):
-        b.plot([r.blo, r.bhi], [yi, yi], color=name_color(r.a), lw=1)
-        b.plot([r.lo, r.hi], [yi, yi], color=name_color(r.a), lw=3, solid_capstyle="butt")
-        b.plot(r.diff, yi, "o", color=name_color(r.a), ms=5)
+        b.plot([r.blo, r.bhi], [yi, yi], color=core.MODEL_COLORS[r.a], lw=1)
+        b.plot([r.lo, r.hi], [yi, yi], color=core.MODEL_COLORS[r.a], lw=3, solid_capstyle="butt")
+        b.plot(r.diff, yi, "o", color=core.MODEL_COLORS[r.a], ms=5)
     b.axvline(0, color=core.GRAY, lw=0.8, ls=":")
     b.set_yticks(yd, [f"{x} - {ref}" for x in t.a])
     b.set(xlabel=f"Test accuracy minus {ref} (paired)", ylim=(-0.6, len(t) - 0.4))
@@ -286,14 +283,11 @@ def fig10(ev, dbr):
     ax.set(xlabel="Predicted probability of a CT win", ylabel="Observed CT win share", xlim=(0, 1), ylim=(0, 1),
            aspect="equal")
     ax.legend(loc="upper left", fontsize=7)
-    parts = [f"{r.a} and {r.b} indistinguishable" for r in dbr.itertuples() if r.lo <= 0 <= r.hi]
-    worse = {}
-    for r in dbr.itertuples():
-        if r.lo > 0 or r.hi < 0:
-            w, b = (r.a, r.b) if r.lo > 0 else (r.b, r.a)
-            worse.setdefault(w, []).append(b)
-    parts += [f"{w} worse than {' and '.join(b)}" for w, b in worse.items()]
-    ax.set_title("Brier score: " + "; ".join(parts) + "\n(paired 95% CIs on the test part)", loc="left", fontsize=9)
+    r = dbr.set_index(["a", "b"])  # pairs LR-DT, LR-RF, DT-RF; Bonferroni-width intervals decide the title
+    lr_rf = "indistinguishable" if r.blo["LR", "RF"] <= 0 <= r.bhi["LR", "RF"] else "different"
+    dt = "worse than both" if r.bhi["LR", "DT"] < 0 and r.blo["DT", "RF"] > 0 else "not clearly worse than both"
+    ax.set_title(f"Brier score: LR and RF {lr_rf}; DT {dt}\n(paired, Bonferroni-width 98.33% intervals, test part)",
+                 loc="left", fontsize=9)
     caption(fig, "Test part, 10 quantile bins per model. Brier: 95% CI, match-level cluster bootstrap.\n"
             "Dotted diagonal: perfect calibration.")
     fig.savefig(FIG / "fig10_calibration.png")
@@ -322,7 +316,7 @@ def fig12(slices, ref, final):
     for j, k in enumerate((ref, final)):
         t = slices[slices.predictor == k]
         ax.errorbar(x + (j - 0.5) * 0.18, t.acc, yerr=[t.acc - t.lo, t.hi - t.acc], fmt="o" if j else "D",
-                    color=name_color(k), ms=6, capsize=0, label=k)
+                    color=core.MODEL_COLORS[k], ms=6, capsize=0, label=k)
     n = slices.drop_duplicates("slice").n
     ax.set_xticks(x, [f"{s}\nn={k:,}" for s, k in zip(core.SLICES, n)], fontsize=7)
     ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, decimals=0))
@@ -356,7 +350,8 @@ def test_text(ev, test, ref, final, dacc, dbr):
                          "95% CI excludes 0": ["yes" if lo > 0 or hi < 0 else "no" for lo, hi in zip(dacc.lo, dacc.hi)]})
     btab = pd.DataFrame({"comparison": [f"{r.a} - {r.b}" for r in dbr.itertuples()],
                          "Brier difference": [f"{v:+.4f}" for v in dbr["diff"]],
-                         "95% CI": [f"[{lo:+.4f}, {hi:+.4f}]" for lo, hi in zip(dbr.lo, dbr.hi)]})
+                         "95% CI": [f"[{lo:+.4f}, {hi:+.4f}]" for lo, hi in zip(dbr.lo, dbr.hi)],
+                         "Bonferroni-width 98.33% CI": [f"[{lo:+.4f}, {hi:+.4f}]" for lo, hi in zip(dbr.blo, dbr.bhi)]})
     s = ev["slices"]
     stab = s.assign(cell=[fmt_ci(a, lo, hi) for a, lo, hi in zip(s.acc, s.lo, s.hi)]) \
         .pivot(index=["slice", "n", "matches"], columns="predictor", values="cell") \
@@ -375,7 +370,8 @@ Intervals: 2.5 and 97.5 percentiles of a match-level cluster bootstrap (2,000 re
 {core.SEED}); all predictors are scored on the same resamples, so differences are paired. Intervals are per
 comparison and descriptive. The pre-declared primary comparison is the final best model minus the reference baseline:
 **{final} - {ref} = {prim['diff']:+.3f}, 95% CI [{prim.lo:+.3f}, {prim.hi:+.3f}]**. For the 6 paired accuracy
-differences a Bonferroni-width interval (0.42 and 99.58 percentiles) is also given. Brier score: mean squared error of
+differences a Bonferroni-width interval (0.42 and 99.58 percentiles) is also given, and for the 3 paired Brier
+differences between models one at 98.33% (0.83 and 99.17 percentiles). Brier score: mean squared error of
 the predicted CT-win probability (lower is better; models only).
 
 {md(mtab)}
@@ -437,8 +433,8 @@ def main():
     # Everything above is fixed before this point; the test part is used once, below.
     cols = core.group_cols(chosen)
     ev = evaluate(train, test, frozen(on, cols, train), cols, final)
-    dacc = diffs(ev, "accuracy", [(m, ref) for m in MODELS] + PAIRS)
-    dbr = diffs(ev, "Brier", PAIRS)
+    dacc = diffs(ev, "accuracy", [(m, ref) for m in MODELS] + PAIRS, BONF)
+    dbr = diffs(ev, "Brier", PAIRS, BONF_BRIER)
     fig08(ev, dacc, ref, final)
     fig09(ev)
     fig10(ev, dbr)
