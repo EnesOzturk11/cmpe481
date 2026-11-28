@@ -15,8 +15,9 @@ SEED = 42
 RAW = Path(__file__).resolve().parents[1] / "data/raw/csgo_round_snapshots.csv"
 
 # Okabe-Ito colorblind-safe colors; sides keep their color in every figure.
-CT, T, GRAY = "#0072B2", "#E69F00", "#7F7F7F"
-MODEL_COLORS = {"LR": "#009E73", "DT": "#CC79A7", "RF": "#000000"}
+# Every side-specific quantity is plotted as the CT win share, so only the CT color is drawn.
+CT, GRAY = "#0072B2", "#7F7F7F"
+MODEL_COLORS = {"LR": "#009E73", "DT": "#CC79A7", "RF": "#000000", "majority": GRAY, "alive rule": GRAY}
 
 WEAPONS = ("ak47 aug awp bizon cz75auto elite famas g3sg1 galilar glock m249 m4a1s m4a4 mac10 mag7 mp5sd "
            "mp7 mp9 negev nova p90 r8revolver sawedoff scar20 sg553 ssg08 ump45 xm1014 deagle fiveseven "
@@ -150,6 +151,11 @@ def validate(df):
     v["first_row_own"] = float((first.round_winner[ok_own] == r.implied[ok_own]).mean())
 
     v["dup_full"] = int(df.drop(columns=["match_id", "round_id", "pos"]).duplicated().sum())
+    raw = df.columns.drop(["match_id", "round_id", "pos"])
+    dup = df[df.duplicated(raw, keep=False)]
+    per_group = dup.groupby(list(raw)).round_id.nunique()
+    v.update(dup_groups=len(per_group), dup_groups_multi_round=int((per_group > 1).sum()),
+             dup_freeze=float((df.time_left[df.duplicated(raw)] > 115).mean()))
     v["dup_study"] = int(sub.drop(columns=["match_id", "round_id", "pos"]).duplicated().sum())
     assert v["dup_study"] == 0
 

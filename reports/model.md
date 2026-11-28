@@ -110,7 +110,8 @@ Intervals: 2.5 and 97.5 percentiles of a match-level cluster bootstrap (2,000 re
 42); all predictors are scored on the same resamples, so differences are paired. Intervals are per
 comparison and descriptive. The pre-declared primary comparison is the final best model minus the reference baseline:
 **RF - alive rule = +0.060, 95% CI [+0.038, +0.082]**. For the 6 paired accuracy
-differences a Bonferroni-width interval (0.42 and 99.58 percentiles) is also given. Brier score: mean squared error of
+differences a Bonferroni-width interval (0.42 and 99.58 percentiles) is also given, and for the 3 paired Brier
+differences between models one at 98.33% (0.83 and 99.17 percentiles). Brier score: mean squared error of
 the predicted CT-win probability (lower is better; models only).
 
 | predictor | accuracy [95% CI] | macro-F1 [95% CI] | Brier [95% CI] |
@@ -144,11 +145,11 @@ Paired accuracy differences:
 
 Paired Brier differences between models (negative: the first model is better):
 
-| comparison | Brier difference | 95% CI |
-| --- | --- | --- |
-| LR - DT | -0.0059 | [-0.0097, -0.0025] |
-| LR - RF | +0.0009 | [-0.0017, +0.0036] |
-| DT - RF | +0.0068 | [+0.0036, +0.0101] |
+| comparison | Brier difference | 95% CI | Bonferroni-width 98.33% CI |
+| --- | --- | --- | --- |
+| LR - DT | -0.0059 | [-0.0097, -0.0025] | [-0.0105, -0.0017] |
+| LR - RF | +0.0009 | [-0.0017, +0.0036] | [-0.0022, +0.0042] |
+| DT - RF | +0.0068 | [+0.0036, +0.0101] | [+0.0029, +0.0108] |
 
 ### Accuracy by players-alive difference
 
