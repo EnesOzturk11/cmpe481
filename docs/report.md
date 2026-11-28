@@ -58,7 +58,8 @@ No missing cells does not mean valid data, so `core.validate` asserts every rule
 | exact duplicate rows, full file / study subset | 4,962 / 0 |
 | columns constant in the study subset | 11 (6 of them constant in the full file) |
 
-The full-file duplicates are freeze-time rows with identical state inside one round; they are kept. The constant
+Almost all full-file duplicates are freeze-time rows (99.98% have `time_left` > 115); 206 of the 1,942 groups of
+identical rows recur across different rounds. They are kept. The constant
 columns are harmless to the pipelines (no variance filter is used) and are listed in `reports/eda.md`.
 
 ## 3. Reconstructing matches and rounds
@@ -124,7 +125,8 @@ intervals because each map covers only part of the matches.
 
 *Figure 4.* The CT win share rises steeply with the CT-minus-T difference in players alive. Players alive are tied in
 48.7% of subset rows, and those rounds sit near 50%. On non-tied training rows the players-alive rule is right in
-81.5% (4,450 rows). Ties are therefore where a model can improve on the rule.
+81.5% (4,450 rows). Ties are therefore where a model can improve on the rule. The bins -4 and +4 contain a single
+outcome, so their percentile bootstrap interval has zero width; that reflects small bins, not certainty.
 
 ![Money and score](../reports/figures/fig05_money_score.png)
 
@@ -236,9 +238,10 @@ wins. The models spread their errors more evenly (RF: 265 CT wins and 314 T wins
 
 ![Calibration](../reports/figures/fig10_calibration.png)
 
-*Figure 10.* Reliability curves (10 quantile bins). Paired Brier differences: LR - RF +0.0009 [-0.0017, +0.0036], so
-LR and RF are indistinguishable; LR - DT -0.0059 [-0.0097, -0.0025] and DT - RF +0.0068 [+0.0036, +0.0101], so the
-tree's probabilities are worse than both. No recalibration was done.
+*Figure 10.* Reliability curves (10 quantile bins). Paired Brier differences with Bonferroni-width 98.33% intervals
+for the 3 model pairs: LR - RF +0.0009 [-0.0022, +0.0042], so LR and RF are indistinguishable; LR - DT -0.0059
+[-0.0105, -0.0017] and DT - RF +0.0068 [+0.0029, +0.0108], so the tree's probabilities are worse than both, also at
+Bonferroni width. No recalibration was done.
 
 ![Permutation importance](../reports/figures/fig11_importance.png)
 
@@ -285,8 +288,8 @@ where the rule can only guess one side and the model uses health, armor, helmets
   two snapshots may fall just after 74 s; these statuses are not exact.
 - **Unadjusted intervals.** All intervals are per comparison and descriptive, not adjusted for the number of
   comparisons. Only the primary comparison (RF - alive rule) was pre-declared; Bonferroni-width intervals are given
-  for the 6 paired accuracy differences, and no claim rests on a single secondary interval (model pairs, slices,
-  ablation curves).
+  for the 6 paired accuracy differences and the 3 paired Brier differences, and no claim rests on a single secondary
+  95% interval (model pairs, slices, ablation curves).
 - **Small test part.** With 120 test matches, differences as small as LR - RF (+0.002 [-0.010, +0.014])
   cannot be resolved.
 - **Best-of-grid CV scores** are slightly optimistic, equally for every model and group; the test part, used once,
@@ -295,7 +298,7 @@ where the rule can only guess one side and the model uses health, armor, helmets
 ## 10. Reproduction
 
 ```bash
-make install   # python3 -m venv .venv; pip install -r requirements.txt (pinned versions)
+make install   # python3 -m venv .venv; pip install -r requirements.txt (direct dependencies pinned)
 make all       # src.eda then src.model: reports/eda.md, reports/model.md, reports/figures/fig01-fig12
 make test      # pytest; the test that needs the raw CSV skips when it is absent
 ```

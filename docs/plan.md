@@ -68,7 +68,8 @@ Assertions (all verified on 2026-11-29 with the probes listed in section 13):
    **0 disagree**, 417 unknown. Labels are kept unchanged. This corrects the brief's "95 disagree / ambiguous": those
    95 came from a swap-unaware check (section 14, F1).
 10. Duplicates (`df.duplicated()` on the 97 raw columns): 4,962 in the full file (freeze time), 0 in the subset (assert).
-    Full-file duplicates are kept: they are separate moments with identical state inside one round.
+    Full-file duplicates are kept: 99.98 % have `time_left` > 115 (freeze time); 206 of the 1,942 groups of identical
+    rows recur across different rounds (`reports/eda.md`).
 
 ## 3. Study filter and selection effect
 
@@ -172,7 +173,8 @@ baselines are evaluated on the test set once.
   model minus the reference baseline (section 6) and for each model pair (LR-DT, LR-RF, DT-RF).
 - Multiplicity: all intervals are per comparison and descriptive, not adjusted. The primary, pre-declared comparison
   is final best model minus reference baseline. For the 6 paired differences the table also gives a Bonferroni-width
-  interval (0.42 and 99.58 percentiles, i.e. 99.17 %); the report says so and claims nothing from a single
+  interval (0.42 and 99.58 percentiles, i.e. 99.17 %), and for the 3 paired Brier differences between models one at
+  98.33 %; the report says so and claims nothing from a single
   secondary CI (slices, ablation curves, model pairs).
 - CV spread: mean and SD across the 5 folds for every searched configuration that is reported.
 - Calibration: `CalibrationDisplay.from_predictions(..., n_bins=10, strategy="quantile")` per model; Brier score per
@@ -184,7 +186,8 @@ baselines are evaluated on the test set once.
 
 ## 9. Figures (`reports/figures/`, 150 dpi, 6.5 in wide, one takeaway title each)
 
-Style in `core.py`: CT `#0072B2` (blue), T `#E69F00` (orange) from the Okabe-Ito colorblind-safe set, used for sides only;
+Style in `core.py`: CT `#0072B2` (blue) from the Okabe-Ito colorblind-safe set, used for the CT side only (every
+side-specific quantity is plotted as the CT win share, so no T color is drawn; the 74-76 s window is neutral gray);
 models LR `#009E73`, DT `#CC79A7`, RF `#000000` with distinct markers; baselines gray `#7F7F7F`; light gray grid,
 no top/right spines, axis labels with units, 95 % intervals as error bars with the method in a caption line.
 Data validity is a table in `reports/eda.md` (assertions with counts); counts of zero violations do not need a chart.
@@ -322,3 +325,9 @@ and record it. Done when: every number in report and README occurs in `reports/e
 | D18 | M3 | `make all` takes about 135 s wall on the development laptop (EDA about 5 s, model script about 130 s including the test evaluation). | Within the 3-6 min budget of section 13. |
 | D19 | M4 | The number check for `docs/report.md` and `README.md` exempts fixed constants (clock values 115, 155, 175; data years 2019-2020; the course number; figure and section labels) and the measured runtime of `make all`. | These are not results of the analysis; the runtime is measured with `time make all` (real 140.22 s on the development laptop) and cannot appear in the generated reports, which must stay byte-identical between runs. Every other number was checked to occur in `reports/eda.md` or `reports/model.md`. |
 | D20 | M4 | The branch `docs/final-report` from the first implementation (already merged into develop) was deleted with `git branch -d` and recreated from the current develop. | The milestone branch name was taken by a fully merged branch; its commits stay in develop's history, so nothing is rewritten. |
+| D21 | Review 1 | `validate()` also counts groups of identical rows and those spanning more than one round (1,942 / 206) and the freeze-time share of duplicates (99.98 %); the report no longer says duplicates lie "inside one round". | Measured: 206 identical states recur across different rounds. |
+| D22 | Review 1 | Paired Brier differences between the 3 model pairs also get a Bonferroni-width 98.33 % interval; fig10's title is decided by those intervals and built in one f-string. | The "DT probabilities worse than LR and RF" claim must not rest on unadjusted secondary intervals; it holds at 98.33 % (LR - DT [-0.0105, -0.0017], DT - RF [+0.0029, +0.0108]). |
+| D23 | Review 1 | fig04/fig05 dots use smaller markers (3.5 pt) and thicker interval lines; fig04's caption names the single-outcome bins (-4, +4) whose percentile interval has zero width. | The intervals were hidden behind the markers, and a zero-width interval must not read as certainty. |
+| D24 | Review 1 | fig01 shades the 74-76 s window in neutral gray `#BBBBBB`; the unused T color constant is removed and the baselines' gray joins `MODEL_COLORS` (the one-line color helper in `model.py` is gone). | Orange is reserved for the T side; no figure draws T separately because side quantities are plotted as the CT win share. |
+| D25 | Review 1 | Tests now separate the tie-side majority from the overall majority, cover a round boundary on a `t_score`-only change and a stale first row inside the window. | Mutations of each of these rules previously left the suite green; each now fails one test. |
+| D26 | Review 1 | README gains a Limitations list, the dataset URL, the Python version (3.13) and the statement that only direct dependencies are pinned; five fully merged branches of the first implementation were deleted with `git branch -d`. | Reproducibility and repository hygiene; no history is rewritten. |
