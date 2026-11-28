@@ -214,6 +214,15 @@ def predict_rule(alive_diff, tie):
     return np.where(d > 0, "CT", np.where(d < 0, "T", tie))
 
 
+SLICES = ["<= -2", "-1", "0", "+1", ">= +2"]
+
+
+def alive_slice(alive_diff):
+    """Players-alive difference (CT minus T) in five slices; ties are the middle slice."""
+    d = np.clip(np.asarray(alive_diff), -2, 2) + 2
+    return pd.Categorical.from_codes(d.astype(int), SLICES)
+
+
 def cluster_bootstrap(y, preds, groups, metric, n_boot=2000, seed=SEED):
     """Resample whole clusters (matches) with replacement; apply metric to every prediction set on the
     same resample, so differences between sets are paired. Returns {name: array of n_boot values}."""

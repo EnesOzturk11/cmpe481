@@ -111,3 +111,9 @@ def test_raw_file():
     df = core.add_ids(core.load())
     v = core.validate(df)
     assert (v["matches"], v["rounds"], v["study_rows"]) == (701, 18703, 10858)
+
+
+def test_alive_slices():
+    s = core.alive_slice(np.array([-4, -2, -1, 0, 1, 2, 5]))
+    assert s.astype(str).tolist() == ["<= -2", "<= -2", "-1", "0", "+1", ">= +2", ">= +2"]
+    assert list(s.categories) == ["<= -2", "-1", "0", "+1", ">= +2"]
