@@ -58,12 +58,15 @@ Assertions (all verified on 2026-11-29 with the probes listed in section 13):
    **previous** round's label (matches the previous winner in 99.2 %, its own in 63.9 %). Rule: any full-file
    analysis drops `pos == 0`; the study subset contains no `pos == 0` row (assert).
 9. Score-implied winner, `implied_winner(rounds) -> Series` on a per-round table (first score of the round, next
-   round's first score in the same match). A half switch happens when the next total is 15 or (next total > 30 and
-   `(next_total - 30) % 3 == 0`). CT won if `next == (ct+1, t)`, or at a half switch if `next == (t, ct+1)`; T symmetric.
-   If both hold (tied score at a switch) -> "ambiguous"; last round of a match -> "unknown".
-   Assert every non-last round is explained (0 irregular steps left). Subset result: 10,346 agree, **0 disagree**,
-   95 ambiguous (tied at a half switch), 417 unknown. This refines the brief's "95 disagree": with switches limited
-   to real half boundaries those 95 are ambiguous, not wrong. Labels are kept unchanged.
+   round's first score in the same match). Sides swap only when the next total is 15 (half time) or an overtime
+   half: `switch = (ntot == 15) | ((ntot > 30) & ((ntot - 30) % 6 == 3))` (totals 33, 39, 45, ...; 31 and 36 are not
+   switches). At a switch only the swap pattern counts: CT won if `next == (t, ct+1)`, T won if `next == (t+1, ct)`.
+   Elsewhere only the plain step counts: CT won if `next == (ct+1, t)`, T if `next == (ct, t+1)`. Last round of a
+   match -> "unknown". Because the rule is strict, a tied score at a switch is not ambiguous.
+   Assert 0 unexplained steps over all 18,002 within-match transitions (795 of them swaps). Full-file check: the
+   last `pos > 0` label of every non-last round equals the implied winner (18,002 of 18,002). Subset: 10,441 agree,
+   **0 disagree**, 417 unknown. Labels are kept unchanged. This corrects the brief's "95 disagree / ambiguous": those
+   95 came from a swap-unaware check (section 14, F1).
 10. Duplicates (`df.duplicated()` on the 97 raw columns): 4,962 in the full file (freeze time), 0 in the subset (assert).
     Full-file duplicates are kept: they are separate moments with identical state inside one round.
 
@@ -83,10 +86,10 @@ values above 115 are freeze time + 155 capped at 175, and planted rows show the 
 - `(c) ended before window`: neither (1,652): last snapshot above 76, no bomb.
 Resolution caveat, reported as a cross-tab: when the round's 20-s grid point near 75 s lies in [74, 76] (750 of
 (b), 1,005 of (c)) the status is exact; otherwise the plant or end happened between two snapshots 20 s apart and
-may fall just after 74 s. Round label for this table = `round_winner` of the round's last row.
-Report per status: rounds, share, CT win share with 95 % match-cluster bootstrap CI. Probe values (CT share):
-included 0.516, (a) 0.512, (b) 0.227, (c) 0.715. Reading: (a) looks like the included rounds; (b) and (c) are
-strongly one-sided and are missing by design, so results hold only for rounds still undecided and unplanted at 40 s.
+may fall just after 74 s. Round label for this table = `round_winner` of the round's last row (fully consistent
+with the scores, assertion 9). Report per status: rounds, share, CT win share with 95 % match-cluster bootstrap CI,
+all produced by `eda.py` (no hard-coded values). Expected reading (probe): (a) close to the included rounds; (b)
+T-leaning and (c) CT-leaning, missing by design, so results hold only for rounds still undecided and unplanted at 40 s.
 
 ## 4. Features (`core.add_diffs(df)`, row-wise, no fitting, so no leakage)
 
@@ -95,10 +98,11 @@ ct/t_score, map`, 34 `ct_weapon_*`, 34 `t_weapon_*`, 12 `*_grenade_*`. Never inp
 `time_left` (constant by construction), `bomb_planted` (all False), ids, `pos`.
 Engineered CT-minus-T differences: `alive_diff, health_diff, armor_diff, helmets_diff, money_diff, score_diff`.
 Money means team bank at snapshot time, not equipment value; low money can mean it was already spent on guns.
-Preprocessing, always inside one `Pipeline` per model (`core.make_pipeline(model, cols)`):
-`ColumnTransformer([("map", OneHotEncoder(handle_unknown="ignore", sparse_output=False), ["map"])], remainder="passthrough")`
--> `VarianceThreshold(0.005)` (drops constant and near-constant count columns, about "non-zero in < 0.5 % of rows",
-re-fitted on each training fold) -> `StandardScaler()` (logistic regression only) -> model.
+Preprocessing, always inside one `Pipeline` per model (`core.make_pipeline(model, cols)`): when `"map" in cols`,
+`ColumnTransformer([("map", OneHotEncoder(handle_unknown="ignore", sparse_output=False), ["map"])], remainder="passthrough")`;
+otherwise no encoder (groups G1-G5 have no map) -> `StandardScaler()` (logistic regression only) -> model.
+No variance filter: the 11 subset-constant weapon columns (section 13) are harmless to trees, to L2 logistic
+regression and to `StandardScaler` (zero-variance columns stay unscaled); they are listed in `reports/eda.md` as a finding.
 Cumulative ablation groups (`core.GROUPS`, an ordered dict of name -> added columns):
 - `G1 alive`: ct/t_players_alive, alive_diff
 - `G2 +health/armor`: ct/t_health, ct/t_armor, health_diff, armor_diff
@@ -112,8 +116,10 @@ Cumulative ablation groups (`core.GROUPS`, an ordered dict of name -> added colu
 Seed `SEED = 42` everywhere (`random_state`, `np.random.default_rng`).
 - Hold-out: `core.holdout(sub) -> (train_idx, test_idx)` = first split of
   `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42).split(sub, sub.round_winner, sub.match_id)`
-  (about 80/20, stratified). Assert no `match_id` on both sides; report rows, matches and CT share per side.
-- All EDA figures that inform modelling (figures 3-5) use the training part only; the test part is used once, in milestone 3.
+  (about 80/20, stratified). Assert no `match_id` on both sides; report rows, matches and CT share per side as a
+  table in `reports/eda.md` (probe: 8,678 / 2,180 rows, 493 / 120 matches, CT 0.515 / 0.516).
+- All EDA figures that inform modelling (figures 3-5) use training rows only, with no test labels drawn in them; the
+  test part is used once, in milestone 3.
 - CV folds: `folds = list(StratifiedGroupKFold(5, shuffle=True, random_state=42).split(Xtr, ytr, gtr))`, computed once
   and passed as `cv=folds` to every `GridSearchCV`, every model and every feature group.
 Leakage demonstration (`model.leakage_demo()`, labelled as a demonstration, training matches only, no test rows):
@@ -135,6 +141,8 @@ Leakage demonstration (`model.leakage_demo()`, labelled as a demonstration, trai
   (if exactly equal, the overall training majority). Declared before any test use. Why: ties are 48.7 % of rows, so
   a fixed guess would decide half the score; learning it from training data is the only defensible default. (The old
   code used CT; the probe shows ties are 49.2 % CT, so T is likely.) Inside CV the tie side is re-fitted per fold.
+- Reference baseline: the baseline with the higher grouped-CV accuracy on the training part (the same numbers as
+  the gray line in fig06). Written to `reports/model.md` in the CV section, before any test evaluation.
 
 ## 7. Models and selection
 
@@ -147,9 +155,13 @@ Leakage demonstration (`model.leakage_demo()`, labelled as a demonstration, trai
 `GridSearchCV(pipe, grid, cv=folds, scoring=["accuracy", "f1_macro"], refit="accuracy")`. Selection metric:
 accuracy (classes are 51.5/48.5, macro-F1 is reported beside it). Ablation: run the search for every model and
 group G1..G6; report best mean and SD across the 5 folds (best-of-grid is slightly optimistic, equally for all groups).
-Final feature set (one set for all models): take the model with the highest CV accuracy over all groups; choose the
+Final feature set (one set for all models): find the (model, group) pair with the highest CV mean accuracy; call
+that model M, its mean `best_mean` and its fold SD `best_sd`. Scan only M's curve over G1..G6 and choose the
 smallest group whose mean is `>= best_mean - best_sd/sqrt(5)` (one-standard-error rule). Refit each model's search on
-the whole training part with that group. These three frozen pipelines plus the two baselines are evaluated on the test set once.
+the whole training part with that group. Final best model = the model with the highest grouped-CV accuracy on the
+chosen group (used for permutation importance and slices). Chosen group, reference baseline and final best model
+are written to `reports/model.md` before the test section is computed. These three frozen pipelines plus the two
+baselines are evaluated on the test set once.
 
 ## 8. Evaluation on the test set (`model.evaluate()`)
 
@@ -157,9 +169,14 @@ the whole training part with that group. These three frozen pipelines plus the t
 - Cluster bootstrap `core.cluster_bootstrap(y, preds: dict, groups, metric, n_boot=2000, seed=42) -> dict[name, ndarray]`:
   resample test `match_id`s with replacement, rebuild rows, apply `metric` to every prediction set on the **same**
   resample. CI = 2.5 and 97.5 percentiles. Paired differences = percentile CI of `samples[a] - samples[b]` for each
-  model minus the better baseline (the rule) and for each model pair (LR-DT, LR-RF, DT-RF).
+  model minus the reference baseline (section 6) and for each model pair (LR-DT, LR-RF, DT-RF).
+- Multiplicity: all intervals are per comparison and descriptive, not adjusted. The primary, pre-declared comparison
+  is final best model minus reference baseline. For the 6 paired differences the table also gives a Bonferroni-width
+  interval (0.42 and 99.58 percentiles, i.e. 99.17 %); the report says so and claims nothing from a single
+  secondary CI (slices, ablation curves, model pairs).
 - CV spread: mean and SD across the 5 folds for every searched configuration that is reported.
-- Calibration: `CalibrationDisplay.from_predictions(..., n_bins=10, strategy="quantile")` per model.
+- Calibration: `CalibrationDisplay.from_predictions(..., n_bins=10, strategy="quantile")` per model; Brier score per
+  model with a cluster-bootstrap CI and paired Brier differences between models, from the same resamples.
 - Permutation importance: `permutation_importance(final_best_model, Xtest, ytest, scoring="accuracy",
   n_repeats=10, random_state=42)` on the pipeline input columns (map permuted as one column). Called
   "predictive association"; correlated inputs (raw vs diff) share importance, which is stated.
@@ -174,16 +191,16 @@ Data validity is a table in `reports/eda.md` (assertions with counts); counts of
 
 | File | Script | Question | Form and encodings | Takeaway to check |
 |---|---|---|---|---|
-| `fig01_snapshot_timing.png` | eda | When are snapshots taken; what does the window catch? | histogram of `time_left` (1 s bins) for `pos>0` unplanted rows; shaded freeze zone > 115 s; band at 74-76 s labelled "75 s left = 40 s elapsed" | snapshots sit on a 20-s grid; the window catches the 74.9 s grid line |
+| `fig01_snapshot_timing.png` | eda | When are snapshots taken; what does the window catch? | two panels for `pos>0` unplanted rows: left, histogram of `time_left` (1 s bins), shaded freeze zone > 115 s, band at 74-76 s labelled "75 s left = 40 s elapsed"; right, zoom on 70-80 s with 0.05 s bins and the 74-76 band | snapshots sit on a 20-s grid with a varying phase; the window catches 74.97 but misses 76.03 |
 | `fig02_selection.png` | eda | Which rounds are missing and are they different? | left: bar of rounds per status; right: CT win share per status, dot + cluster CI, line at overall share | (a) matches included; (b) T-leaning, (c) CT-leaning |
-| `fig03_map_balance.png` | eda | Is the target balanced overall, per map and per split side? | dot + CI of CT win share per map (n in labels), overall train and test shares as reference marks, 50 % line | near 50/50; map differences are small |
+| `fig03_map_balance.png` | eda | Is the target balanced overall and per map? | training rows only: dot + CI of CT win share per map (n in labels), overall training share as reference line, 50 % line | near 50/50; map differences are small |
 | `fig04_alive_diff.png` | eda | How strongly does the man advantage predict the winner? | CT win share vs `alive_diff` (-4..+4), dot + cluster CI, n under each point, 50 % line | monotone; ties near 50 %, so ties are where models can beat the rule |
 | `fig05_money_score.png` | eda | Do money and score add visible signal? | two panels, shared y: CT win share by `money_diff` quintile and by `score_diff` bucket (<=-3..>=3), dot + CI | weak, non-causal association; bank money caveat in caption |
-| `fig06_ablation.png` | model | What does each feature group add? | CV accuracy mean ± SD vs cumulative group, one line per model, rule's CV accuracy as gray line | most gain from alive + health/armor; chosen group marked |
+| `fig06_ablation.png` | model | What does each feature group add? | CV accuracy mean ± SD vs cumulative group, one line per model, both baselines' CV accuracy as gray lines | most gain from alive + health/armor; chosen group marked |
 | `fig07_leakage.png` | model | How much does a random row split inflate CV? | two panels (subset, full file), dot ± SD per scheme, colour per model | gap near 0 on subset, large on full file |
-| `fig08_test_comparison.png` | model | Do models beat the baselines on unseen matches? | left: test accuracy and macro-F1 with cluster CIs per model/baseline; right: paired difference vs rule with CI and 0 line | CI of the difference excludes or includes 0, as computed |
+| `fig08_test_comparison.png` | model | Do models beat the baselines on unseen matches? | left: test accuracy and macro-F1 with cluster CIs per model/baseline; right: paired difference vs reference baseline with 95 % CI and 0 line | CI of the difference excludes or includes 0, as computed |
 | `fig09_confusion.png` | model | Which side is mispredicted? | 1x4 `ConfusionMatrixDisplay` (rule, LR, DT, RF), counts with row percentages, single-hue gray map | rule over-predicts its tie side |
-| `fig10_calibration.png` | model | Are probabilities trustworthy? | reliability curves for 3 models + diagonal, Brier in legend | which model is closest to the diagonal |
+| `fig10_calibration.png` | model | Are probabilities trustworthy? | reliability curves for 3 models + diagonal; legend gives Brier with 95 % cluster CI | stated from the Brier CIs (e.g. "LR and RF indistinguishable"), not from curve shape alone |
 | `fig11_importance.png` | model | Which inputs does the final model rely on? | top 12 permutation importances, bar ± SD | alive and health dominate; association, not effect |
 | `fig12_slices.png` | model | Where does the model beat the rule? | test accuracy by `alive_diff` slice, rule vs best model, dot + CI, n labels | gain is concentrated in ties |
 
@@ -201,8 +218,9 @@ Data validity is a table in `reports/eda.md` (assertions with counts); counts of
 8. Results on the test set (fig08-12, metrics table with CIs, paired differences).
 9. Limitations: selection effect (only rounds undecided and unplanted at 40 s); no causal claims (predictive association,
    the first-kill effect is not measured); 2019-2020 pro CS:GO only, not CS2 or amateur play; reconstruction assumes
-   file order (map change or score drop starts a match), 95 ambiguous labels kept; team identity unknown, so maps of one
-   series can land on both sides (block CV as check); money is bank, not equipment value; 20-s snapshot resolution.
+   file order (map change or score drop starts a match); team identity unknown, so maps of one
+   series can land on both sides (block CV as check); money is bank, not equipment value; 20-s snapshot resolution;
+   unadjusted per-comparison intervals.
 10. Reproduction (commands, runtime).
 `README.md`: one-paragraph summary with the headline test result and CI, data download (Kaggle dataset name, place the
 CSV at `data/raw/csgo_round_snapshots.csv`), setup (`python -m venv .venv`, `pip install -r requirements.txt`),
@@ -212,7 +230,9 @@ CSV at `data/raw/csgo_round_snapshots.csv`), setup (`python -m venv .venv`, `pip
 ## 11. Tests (`tests/test_core.py`, synthetic frames unless marked)
 
 1. `add_ids`: map change and score drop start matches; score change starts rounds; ids computed before filtering.
-2. `implied_winner`: plain +1 step, switch at total 15 (`(8,6) -> (6,9)` is CT), tied switch is ambiguous, last round unknown.
+2. `implied_winner`: plain +1 step; switch at total 15: `(8,6) -> (6,9)` is CT, `(7,7) -> (7,8)` is CT, `(7,7) -> (8,7)`
+   is T; OT switch at total 33: `(16,16) -> (16,17)` is CT; no swap at total 31 (OT start): `(15,15) -> (16,15)` is CT;
+   last round unknown.
 3. `study`: keeps 74.0 and 76.0, drops 73.99, 76.01 and planted rows.
 4. `holdout`: no group on both sides; test share between 0.15 and 0.25.
 5. `fit_tie_rule` / `predict_rule`: ties follow the training majority; non-ties follow the sign.
@@ -227,7 +247,8 @@ CSV at `data/raw/csgo_round_snapshots.csv`), setup (`python -m venv .venv`, `pip
 (load, add_ids, implied_winner, validate, study, selection_status, add_diffs, GROUPS, holdout, cluster_bootstrap,
 style), `src/eda.py`, `tests/test_core.py`, new `Makefile`, short accurate `README.md` (no results yet).
 Done when: `.venv/bin/python -m pytest -q` passes (8 tests); `.venv/bin/python -m src.eda` exits 0, writes
-`fig01`-`fig05` and `reports/eda.md` containing 701 matches, 18,703 rounds, 10,858 study rows, 0 label disagreements,
+`fig01`-`fig05` and `reports/eda.md` containing 701 matches, 18,703 rounds, 10,858 study rows, 0 unexplained score
+steps, subset labels 10,441 agree / 0 disagree / 417 unknown, the 11 subset-constant columns, the train/test balance table,
 the four status counts summing to 18,703, the train/test match counts with zero overlap; `git grep -n "2-5\|2.5%\|StratifiedShuffleSplit"` returns nothing.
 
 **M2 `feat/grouped-model-selection`**: `src/model.py` CV part: folds, baselines in CV, ablation over G1..G6 x 3 models,
@@ -239,7 +260,8 @@ training rows; rerunning gives identical `reports/model.md` (`git diff --exit-co
 **M3 `feat/test-evaluation`**: refit frozen models, single test evaluation, bootstrap CIs and paired differences,
 calibration, permutation importance, slices, `fig08`-`fig12`, test sections of `reports/model.md`.
 Done when: `make all` exits 0 and writes 12 figures; `reports/model.md` holds a table of accuracy, macro-F1 (point
-and 95 % CI) for 2 baselines + 3 models, paired differences vs the rule and between models, Brier scores, slice table;
+and 95 % CI) for 2 baselines + 3 models, paired differences vs the reference baseline and between models (95 % and
+Bonferroni-width), Brier scores with CIs, slice table;
 second run is byte-identical; pytest passes.
 
 **M4 `docs/final-report`**: write `docs/report.md` and the full `README.md`; measure runtime of `make all` (`time make all`)
@@ -251,7 +273,6 @@ and record it. Done when: every number in report and README occurs in `reports/e
 
 - Exact-count assertions fail on another copy of the CSV. **Keep them**: they pin the analysed file; the message names the expected value.
 - Status (b)/(c) timing is ambiguous for rounds whose grid misses the window. **Report the exact/ambiguous cross-tab, do not re-classify.**
-- 95 ambiguous labels at tied half switches. **Keep labels, report the count.**
 - Same-series maps split across sides. **State as limitation; block CV is the robustness check.**
 - One-SE rule may pick a small group that ignores score/map. **Accept; report the full-group CV score beside it.**
 - RF probabilities may be poorly calibrated. **Report, do not recalibrate** (out of scope, would need another held-out part).
@@ -263,3 +284,19 @@ and record it. Done when: every number in report and README occurs in `reports/e
   rounds, 10,858 rows; additional probes confirmed the half-switch rule, the selection statuses, the subset constant columns
   (`ct_weapon_bizon, ct_weapon_g3sg1, ct_weapon_m249, t_weapon_m249, t_weapon_mag7, ct_weapon_negev, t_weapon_negev,
   ct_weapon_r8revolver, t_weapon_r8revolver, ct_weapon_sawedoff, t_weapon_scar20`), 7 maps, 48.7 % ties and 81.8 % rule accuracy on non-ties.
+
+## 14. Review log
+
+| Id | Disposition | Reason |
+|---|---|---|
+| F1 | accepted | Probe: strict switch rule (15; 33, 39, ... via `% 6 == 3`; swap only at a switch) explains all 18,002 transitions; subset 10,441 / 0 / 417; "ambiguous" removed, test 2 rewritten. |
+| F2 | accepted | Hard-coded status shares removed; `eda.py` computes them with cluster CIs from the last-row label. |
+| F3 | accepted | One-SE scan limited to the best model's curve; final best model fixed by CV and recorded before testing. |
+| F4 | accepted | Reference baseline chosen by grouped-CV accuracy on the training part and recorded before testing. |
+| F5 | accepted | fig03 uses training rows only; train/test balance moved to a table in `reports/eda.md`. |
+| F6 | accepted | Intervals declared per comparison; primary comparison pre-declared; Bonferroni-width interval for the 6 paired differences. |
+| F7 | accepted | Brier CIs and paired Brier differences; fig01 gains a 70-80 s zoom panel with 0.05 s bins. |
+| F8 | accepted | VarianceThreshold dropped (constant columns are harmless, listed as a finding); map encoder only when `map` is in the group. |
+
+## 15. Decisions and deviations
+
