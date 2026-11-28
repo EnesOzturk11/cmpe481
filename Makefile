@@ -23,7 +23,8 @@ test: install
 
 all: clean install
 	mkdir -p reports/figures
-	cd /Users/enesozturk/Documents/GitHub/cmpe481 && $(PYTHON) -m src.train
+	$(PYTHON) -m src.eda
+	$(PYTHON) -m src.train
 	@echo ""
 	@echo "=== Analysis Complete ==="
 	@echo "Outputs:"

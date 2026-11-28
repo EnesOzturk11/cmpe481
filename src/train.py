@@ -6,7 +6,8 @@ from src.features import FeatureEngineer
 from src.split import get_train_test_split
 from src.baselines import DummyClassifierCT, PlayerCountBaseline
 from src.models import build_logistic_regression, build_decision_tree, build_random_forest
-from src.eval import evaluate_model, plot_confusion_matrices, plot_model_comparison, plot_calibration
+from src.eval import (evaluate_model, plot_confusion_matrices, plot_model_comparison,
+                     plot_calibration, plot_leakage_demo, plot_feature_importance)
 
 def main():
     """Train baselines and models, evaluate, generate figures."""
@@ -75,6 +76,17 @@ def main():
 
     # Save metrics (clean up for JSON serialization)
     print("Saving metrics...")
+    # Extract probabilities BEFORE removing them
+    all_proba = []
+    model_names = []
+    rf_importances = None
+    for result in model_results:
+        if 'calibration_proba' in result:
+            all_proba.append(result['calibration_proba'])
+            model_names.append(result['model'])
+        if result['model'] == 'Random Forest' and 'importances' in result:
+            rf_importances = result['importances']
+
     # Remove non-JSON-serializable fields
     for result in baseline_results + model_results:
         result.pop('calibration_proba', None)
@@ -96,15 +108,16 @@ def main():
     plot_model_comparison(model_results, baseline_results)
     plot_confusion_matrices(baseline_results + model_results)
 
-    # Calibration (collect probabilities)
-    all_proba = []
-    model_names = [r['model'] for r in model_results]
-    for model_result in model_results:
-        if 'calibration_proba' in model_result:
-            all_proba.append(model_result['calibration_proba'])
-
+    # Calibration
     if all_proba:
         plot_calibration(y_test_enc, all_proba, model_names)
+
+    # Data leak risk visualization
+    plot_leakage_demo(len(y_train), len(y_test), potential_leak_pct=2.5)
+
+    # Feature importance (use Random Forest as primary model for importance)
+    if rf_importances:
+        plot_feature_importance(rf_importances, numeric_cols.tolist(), model_name='Random Forest', top_n=15)
 
     # Print summary
     print("\n=== Evaluation Summary ===")
