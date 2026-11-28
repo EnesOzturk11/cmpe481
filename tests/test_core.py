@@ -55,6 +55,23 @@ def test_holdout_is_grouped():
     assert 0.15 <= len(te) / len(sub) <= 0.25
 
 
+def test_cv_folds_use_training_rows_only():
+    rng = np.random.default_rng(1)
+    sub = pd.DataFrame({"match_id": np.repeat(np.arange(100), 10),
+                        "round_winner": rng.choice(["CT", "T"], 1000)}, index=np.arange(1000) * 3)
+    tr, te = core.holdout(sub)
+    train = sub.iloc[tr]
+    folds = core.cv_folds(train)
+    assert len(folds) == 5
+    seen = []
+    for fit, val in folds:
+        rows = set(train.index[fit]) | set(train.index[val])
+        assert rows <= set(sub.index[tr]) and not rows & set(sub.index[te])
+        assert not set(train.match_id.iloc[fit]) & set(train.match_id.iloc[val])
+        seen += list(val)
+    assert sorted(seen) == list(range(len(train)))
+
+
 def test_tie_rule_learned_from_training():
     diff = np.array([1, -2, 0, 0, 0])
     tie = core.fit_tie_rule(diff, np.array(["CT", "T", "T", "T", "CT"]))
