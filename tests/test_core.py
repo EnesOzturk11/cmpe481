@@ -13,16 +13,17 @@ def frame(rows):
 def test_add_ids_on_file_order():
     df = frame([
         ("de_a", 0, 0, 175.0, False), ("de_a", 0, 0, 95.0, False),
-        ("de_a", 1, 0, 175.0, False),                                # score change -> new round
+        ("de_a", 1, 0, 175.0, False),                                # ct_score change -> new round
+        ("de_a", 1, 1, 175.0, False),                                # t_score change -> new round
         ("de_a", 0, 0, 175.0, False),                                # score drop -> new match
         ("de_b", 0, 0, 175.0, False), ("de_b", 0, 0, 75.0, False),   # map change -> new match
     ])
     out = core.add_ids(df)
-    assert out.match_id.tolist() == [1, 1, 1, 2, 3, 3]
-    assert out.round_id.tolist() == [1, 1, 2, 3, 4, 4]
-    assert out.pos.tolist() == [0, 1, 0, 0, 0, 1]
+    assert out.match_id.tolist() == [1, 1, 1, 1, 2, 3, 3]
+    assert out.round_id.tolist() == [1, 1, 2, 3, 4, 5, 5]
+    assert out.pos.tolist() == [0, 1, 0, 0, 0, 0, 1]
     # ids belong to the full file: filtering afterwards keeps them
-    assert core.study(out).round_id.tolist() == [4]
+    assert core.study(out).round_id.tolist() == [5]
 
 
 def test_implied_winner_strict_switch_rule():
@@ -79,6 +80,8 @@ def test_tie_rule_learned_from_training():
     assert core.predict_rule(np.array([3, -1, 0]), tie).tolist() == ["CT", "T", "T"]
     # exact tie among ties -> overall training majority
     assert core.fit_tie_rule(np.array([1, 2, 0, 0]), np.array(["CT", "CT", "CT", "T"])) == "CT"
+    # tie majority (T) differs from the overall majority (CT): the tie majority wins
+    assert core.fit_tie_rule(np.array([1, 1, 1, 0, 0, 0]), np.array(["CT", "CT", "CT", "T", "T", "CT"])) == "T"
 
 
 def test_cluster_bootstrap():
@@ -101,9 +104,10 @@ def test_selection_status():
         ("m", 1, 0, 175, False), ("m", 1, 0, 96.03, False), ("m", 1, 0, 56.03, False),  # (a) timing skip
         ("m", 2, 0, 175, False), ("m", 2, 0, 95.0, False), ("m", 2, 0, 30.0, True),     # (b) bomb
         ("m", 3, 0, 175, False), ("m", 3, 0, 95.0, False),                              # (c) ended
+        ("m", 4, 0, 75.0, False), ("m", 4, 0, 30.0, True),  # stale first row in the window is ignored -> (b)
     ]
     df = core.add_ids(frame(rows))
-    assert core.selection_status(df).tolist() == ["included", "a_timing", "b_bomb", "c_ended"]
+    assert core.selection_status(df).tolist() == ["included", "a_timing", "b_bomb", "c_ended", "b_bomb"]
 
 
 @pytest.mark.skipif(not core.RAW.exists(), reason="raw CSV not present")
