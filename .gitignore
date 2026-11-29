@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store
+# Raw Kaggle CSV (~48 MiB, third-party). See README for how to obtain it.
+data/raw/
