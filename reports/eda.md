@@ -62,7 +62,8 @@ Each of the 18,703 rounds gets one status (first row of each round ignored). The
 | (c) round ended before the window | 1652 | 8.8% | 0.715 [0.691, 0.738] |
 
 Snapshots come every 20 s with a round-specific phase. Where the round's 20-s grid point near 75 s lies inside
-74-76 s the status is exact; otherwise a plant or round end between two snapshots may fall just after 74 s.
+74-76 s the status is exact; otherwise the plant or round end happened between two snapshots, so some (b) and (c)
+rounds may still have been running unplanted inside the window and would then belong to (a).
 Phase spread above 0.1 s within a round: 203 of 18,701 rounds with in-play rows.
 
 | status | grid point in window | grid point outside window | no in-play row |
