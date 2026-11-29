@@ -14,8 +14,8 @@ planted), a random forest on players alive, health, armor, helmets and defuse ki
 unseen matches with accuracy **0.734 [0.716, 0.752]**. The rule "the side with more players alive wins" (ties go to
 T, the side learned from training data) reaches **0.675 [0.654, 0.694]**, and always predicting the majority class
 reaches 0.516 [0.491, 0.541]. The pre-declared primary comparison, random forest minus the players-alive rule, is
-**+0.060, 95% CI [+0.038, +0.082]**. The gain comes almost entirely from rounds where both sides have the same number
-of players alive (slice accuracy 0.627 vs 0.510). Logistic regression is indistinguishable from the random forest in
+**+0.060, 95% CI [+0.038, +0.082]**. The gain is concentrated in rounds where both sides have the same number
+of players alive (slice accuracy 0.627 vs 0.510; a descriptive slice comparison without a paired interval). Logistic regression is indistinguishable from the random forest in
 accuracy and Brier score; the decision tree's probabilities are worse than both. All intervals are 95% match-level
 cluster-bootstrap intervals on the test part (2,000 resamples). The results hold only for rounds that are still
 running without a planted bomb about 40 s in, and they describe predictive association, not causal effects.
@@ -285,7 +285,8 @@ where the rule can only guess one side and the model uses health, armor, helmets
 - **Money is bank, not equipment value.** A low bank can mean money already spent on weapons. The money group did not
   improve CV accuracy and is not in the chosen feature set.
 - **Snapshot resolution.** Snapshots come every 20 s, so for 695 (b) and 645 (c) rounds a plant or round end between
-  two snapshots may fall just after 74 s; these statuses are not exact.
+  two snapshots is not located exactly: some of these rounds may still have been running unplanted inside the window
+  and would then belong to (a).
 - **Unadjusted intervals.** All intervals are per comparison and descriptive, not adjusted for the number of
   comparisons. Only the primary comparison (RF - alive rule) was pre-declared; Bonferroni-width intervals are given
   for the 6 paired accuracy differences and the 3 paired Brier differences, and no claim rests on a single secondary

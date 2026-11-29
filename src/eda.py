@@ -70,7 +70,7 @@ def fig01(df):
     b.set(xlabel="time_left (s), 0.05-s bins", ylabel="Snapshots (log scale)", xlim=(68, 82), yscale="log")
     fig.suptitle("Snapshots follow a 20-s grid: most rounds have one at about 74.9 s left,\n"
                  "rounds on another phase (e.g. 70 s) have none in the window", x=0.02, ha="left", fontsize=10)
-    caption(fig, "In-play rows of every round (first row of each round and planted rows removed). "
+    caption(fig, "Unplanted rows of every round, freeze time included (first row of each round removed). "
                  "Right: zoom on 68-82 s.")
     fig.savefig(FIG / "fig01_snapshot_timing.png")
     plt.close(fig)
@@ -114,7 +114,8 @@ def fig03(tr):
     ax.xaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.05))
     ax.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, decimals=0))
     ax.grid(axis="y", visible=False)
-    ax.set_title(f"Near 50/50 overall, but CT win share varies by map ({t.share.min():.0%} to {t.share.max():.0%})", loc="left")
+    ax.set_title(f"Near 50/50 overall; CT win share ranges {t.share.min():.0%} to {t.share.max():.0%} across maps,\n"
+                 "with wide intervals", loc="left")
     caption(fig, CI_NOTE)
     fig.savefig(FIG / "fig03_map_balance.png")
     plt.close(fig)
@@ -254,7 +255,8 @@ Each of the {v['rounds']:,} rounds gets one status (first row of each round igno
 {md(st_tab)}
 
 Snapshots come every 20 s with a round-specific phase. Where the round's 20-s grid point near 75 s lies inside
-74-76 s the status is exact; otherwise a plant or round end between two snapshots may fall just after 74 s.
+74-76 s the status is exact; otherwise the plant or round end happened between two snapshots, so some (b) and (c)
+rounds may still have been running unplanted inside the window and would then belong to (a).
 Phase spread above 0.1 s within a round: {int(((ph['max'] - ph['min']) > 0.1).sum())} of {len(ph):,} rounds with in-play rows.
 
 {md(cross.reset_index(names='status'))}

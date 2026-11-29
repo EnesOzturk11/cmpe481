@@ -265,7 +265,7 @@ def fig09(ev):
         ax.set_title(k, fontsize=8)
         ax.set(xlabel="Predicted winner", ylabel="True winner" if k == names[0] else "")
         ax.grid(False)
-    fig.suptitle(f"The rule calls {miss['alive rule']:.0%} of CT wins for T (ties go to T); "
+    fig.suptitle(f"The rule calls {miss['alive rule']:.0%} of CT wins for T (ties go to {ev['tie']}); "
                  f"the models {min(miss[m] for m in names[1:]):.0%}-{max(miss[m] for m in names[1:]):.0%}",
                  x=0.02, ha="left", fontsize=10)
     caption(fig, "Test part. Cells: count and share of the true-winner row; shade = row share.")

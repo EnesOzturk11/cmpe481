@@ -6,7 +6,7 @@ predicted, and does a model beat the rule "the side with more players alive wins
 snapshots, so matches and rounds are rebuilt from the file order and every split, fold and confidence interval is
 grouped by match. On 120 held-out matches (2,180 rounds) a random forest on players alive, health, armor, helmets and
 defuse kits reaches accuracy 0.734 [0.716, 0.752] against 0.675 [0.654, 0.694] for the players-alive rule: a paired
-difference of **+0.060, 95% CI [+0.038, +0.082]** (match-level cluster bootstrap), gained almost entirely in rounds
+difference of **+0.060, 95% CI [+0.038, +0.082]** (match-level cluster bootstrap), concentrated in rounds
 where players alive are tied. Logistic regression is indistinguishable from the random forest. The result holds only
 for rounds still running without a planted bomb at that moment, and it is predictive association, not a causal
 effect.
