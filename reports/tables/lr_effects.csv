@@ -1,0 +1,10 @@
+value,side,per_unit,per_sd
+players_alive,CT,0.26282,0.271391
+players_alive,T,-0.44304,-0.507487
+health,CT,0.00530696,0.584485
+health,T,-0.0041038,-0.509042
+armor,CT,0.0045154,0.643788
+armor,T,-0.00207042,-0.299288
+helmets,CT,0.0258377,0.0459495
+helmets,T,-0.186183,-0.316298
+defuse_kits,CT,0.127768,0.210672

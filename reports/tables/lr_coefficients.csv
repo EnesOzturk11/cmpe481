@@ -1,0 +1,14 @@
+column,coef
+ct_players_alive,0.0416619
+t_players_alive,-0.252651
+alive_diff,0.271948
+ct_health,0.238666
+t_health,-0.119559
+ct_armor,0.403118
+t_armor,-0.055279
+health_diff,0.359307
+armor_diff,0.332426
+ct_helmets,-0.0390794
+t_helmets,-0.235072
+ct_defuse_kits,0.210672
+helmets_diff,0.125583
