@@ -1,24 +1,33 @@
 """Model selection by match-grouped cross-validation on the training part, the leakage demonstration, and the
 single evaluation of the frozen models on the test part.
 Run: python -m src.model  -> reports/model.md, reports/figures/fig06..fig12. The test rows are used only in evaluate()."""
+import itertools
+import json
+import warnings
+
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from scipy.stats import rankdata
 from sklearn.base import clone
-from sklearn.calibration import CalibrationDisplay
+from sklearn.calibration import CalibratedClassifierCV, CalibrationDisplay
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import ConfusionMatrixDisplay, accuracy_score, f1_score
 from sklearn.model_selection import GridSearchCV, GroupKFold, StratifiedKFold, cross_validate
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neural_network import MLPClassifier
+from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
 from src import core
-from src.eda import FIG, ROOT, caption, md
+from src.eda import FIG, ROOT, TAB, caption, md, save_table
 
 REPORT = ROOT / "reports/model.md"
 SD_NOTE = "Error bars: ±1 SD of accuracy across the 5 folds."
@@ -27,8 +36,15 @@ MODELS = {
     "DT": (DecisionTreeClassifier(random_state=core.SEED), {"max_depth": [3, 5, 7, 10], "min_samples_leaf": [20, 50]}),
     "RF": (RandomForestClassifier(n_estimators=300, n_jobs=-1, random_state=core.SEED),
            {"max_features": ["sqrt", 0.33], "min_samples_leaf": [1, 5, 20]}),
+    "KNN": (KNeighborsClassifier(), {"n_neighbors": [5, 15, 31, 61, 101], "weights": ["uniform", "distance"]}),
+    "SVM": (SVC(kernel="rbf"), {"C": [0.1, 1, 10], "gamma": ["scale", 0.01, 0.1]}),
+    # max_iter is the number of epochs: tuned on the match-grouped folds instead of an internal row-level
+    # validation split, which would put rounds of one match on both sides.
+    "MLP": (MLPClassifier(hidden_layer_sizes=(64, 32, 16), random_state=core.SEED),
+            {"alpha": [1e-4, 1e-2, 1], "max_iter": [20, 50, 100]}),
 }
-MARKERS = {"LR": "o", "DT": "s", "RF": "^"}
+ABLATION = ("LR", "DT", "RF")  # the feature group was chosen on these three; later models are tuned on that group
+MARKERS = {"LR": "o", "DT": "s", "RF": "^", "KNN": "D", "SVM": "v", "MLP": "P"}
 SCHEMES = {"random": "random rows", "match": "match-grouped", "block": "contiguous blocks"}
 
 
@@ -48,20 +64,53 @@ def baselines_cv(train, folds):
     return {k: np.array(v) for k, v in out.items()}
 
 
-def ablation(train, folds):
-    """Grid search per model and cumulative group on the shared folds; one row per (model, group)."""
-    rows = []
-    for name, (model, grid) in MODELS.items():
-        for g in core.GROUPS:
-            cols = core.group_cols(g)
-            gs = GridSearchCV(core.make_pipeline(model, cols), {f"model__{k}": v for k, v in grid.items()},
-                              cv=folds, scoring=["accuracy", "f1_macro"], refit=False)
-            r = gs.fit(train[cols], train.round_winner).cv_results_
-            i = int(np.argmax(r["mean_test_accuracy"]))
-            rows.append({"model": name, "group": g, "acc": r["mean_test_accuracy"][i], "acc_sd": r["std_test_accuracy"][i],
-                         "f1": r["mean_test_f1_macro"][i], "f1_sd": r["std_test_f1_macro"][i],
-                         "params": {k.removeprefix("model__"): v for k, v in r["params"][i].items()}})
-    return pd.DataFrame(rows)
+def grid_search(name, train, group, folds):
+    """Every grid point of one model on one cumulative group, on the shared folds: one row per grid point."""
+    model, grid = MODELS[name]
+    cols = core.group_cols(group)
+    gs = GridSearchCV(core.make_pipeline(model, cols), {f"model__{k}": v for k, v in grid.items()}, cv=folds,
+                      scoring=["accuracy", "f1_macro"], refit=False, return_train_score=True,
+                      n_jobs=-1 if name in ("KNN", "SVM") else None)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)  # MLP: max_iter is the epoch budget being tuned
+        r = gs.fit(train[cols], train.round_winner).cv_results_
+    out = pd.DataFrame({"model": name, "group": group,
+                        "params": [{k.removeprefix("model__"): v for k, v in p.items()} for p in r["params"]],
+                        "train_acc": r["mean_train_accuracy"], "acc": r["mean_test_accuracy"],
+                        "acc_sd": r["std_test_accuracy"], "f1": r["mean_test_f1_macro"], "f1_sd": r["std_test_f1_macro"]})
+    return out.assign(**{f"fold{i}": r[f"split{i}_test_accuracy"] for i in range(len(folds))})
+
+
+def best_points(grid):
+    """Best grid point by mean CV accuracy per (model, group); ties go to the first point in grid order."""
+    return grid.loc[grid.groupby(["model", "group"], sort=False).acc.idxmax()].reset_index(drop=True)
+
+
+def select(train, folds):
+    """All model selection, training part only: ablation of the ABLATION models over the cumulative groups, one-SE
+    choice of the group, then every model tuned on that group. Writes cv_grid.csv and chosen.csv."""
+    grid = pd.concat([grid_search(m, train, g, folds) for m in ABLATION for g in core.GROUPS], ignore_index=True)
+    ab = best_points(grid)
+    best, bar, chosen = one_se(ab)
+    grid = pd.concat([grid] + [grid_search(m, train, chosen, folds) for m in MODELS if m not in ABLATION],
+                     ignore_index=True)
+    on = best_points(grid[grid.group == chosen]).set_index("model").loc[list(MODELS)]
+    for name, t in (("cv_grid", grid), ("chosen", on.reset_index())):
+        save_table(t.assign(params=t.params.map(json.dumps)), name)
+    return ab, best, bar, chosen, on
+
+
+def chosen():
+    """chosen.csv as written by select(), one row per model with its parameters as a dict.
+    The analysis modules read it, so no model is tuned twice."""
+    t = pd.read_csv(TAB / "chosen.csv").set_index("model")
+    return t.assign(params=t.params.map(json.loads))
+
+
+def build(name, on, **override):
+    """Unfitted pipeline of one model on the chosen group with its chosen parameters, optionally overridden."""
+    params = {**on.params[name], **override}
+    return core.make_pipeline(clone(MODELS[name][0]).set_params(**params), core.group_cols(on.group[name]))
 
 
 def one_se(ab):
@@ -149,9 +198,9 @@ def fig07(lk):
     plt.close(fig)
 
 
-BONF = 100 - 5 / 6  # 6 paired accuracy differences: Bonferroni-width interval, 99.17 %
-BONF_BRIER = 100 - 5 / 3  # 3 paired Brier differences between models: 98.33 %
-PAIRS = [("LR", "DT"), ("LR", "RF"), ("DT", "RF")]
+PAIRS = list(itertools.combinations(MODELS, 2))
+BONF = 100 - 5 / (len(MODELS) + len(PAIRS))  # Bonferroni-width interval for paired accuracy differences
+BONF_BRIER = 100 - 5 / len(PAIRS)  # Bonferroni-width interval for paired Brier differences
 
 
 def acc(y, p):
@@ -162,17 +211,46 @@ def macro_f1(y, p):
     return np.mean([2 * ((y == c) & (p == c)).sum() / ((y == c).sum() + (p == c).sum()) for c in ("CT", "T")])
 
 
+def class_metrics(y, p):
+    """Precision, recall, F1 for CT and T; guard division by zero (majority baseline never predicts T)."""
+    out = {}
+    for c in ("CT", "T"):
+        tp = ((y == c) & (p == c)).sum()
+        fp = ((y != c) & (p == c)).sum()
+        fn = ((y == c) & (p != c)).sum()
+        out[f"{c} precision"] = tp / (tp + fp) if (tp + fp) > 0 else 0
+        out[f"{c} recall"] = tp / (tp + fn) if (tp + fn) > 0 else 0
+        out[f"{c} F1"] = 2 * tp / (2 * tp + fp + fn) if (2 * tp + fp + fn) > 0 else 0
+    return out
+
+
 def brier(y, p):
     return ((p - y) ** 2).mean()
 
 
 def frozen(on, cols, train):
-    """The three models with their recorded best parameters, refitted once on the whole training part."""
-    return {m: core.make_pipeline(clone(model).set_params(**on.params[m]), cols).fit(train[cols], train.round_winner)
-            for m, (model, _) in MODELS.items()}
+    """Every model with its recorded best parameters, refitted once on the whole training part."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)  # MLP: max_iter is the tuned epoch budget
+        return {m: build(m, on).fit(train[cols], train.round_winner) for m in MODELS}
 
 
-def evaluate(train, test, models, cols, final):
+def ct_prob(m, pipe, on, train, test, cols, folds):
+    """Predicted CT-win probability on the test part. A model without predict_proba (the SVM) gets Platt scaling:
+    a sigmoid fitted on its out-of-fold decision values from the shared match-grouped folds, training part only."""
+    if not hasattr(pipe, "predict_proba"):
+        pipe = CalibratedClassifierCV(build(m, on), method="sigmoid", cv=folds, ensemble=False) \
+            .fit(train[cols], train.round_winner)
+    return pipe.predict_proba(test[cols])[:, list(pipe.classes_).index("CT")]
+
+
+def roc_auc(y, p):
+    """Area under the ROC curve from average ranks, so tied probabilities count half (as roc_auc_score)."""
+    pos = y == 1
+    return (rankdata(p)[pos].sum() - pos.sum() * (pos.sum() + 1) / 2) / (pos.sum() * (~pos).sum())
+
+
+def evaluate(train, test, models, cols, final, on, folds):
     """Single evaluation on the test part: predictions, cluster-bootstrap samples, slices, importance."""
     y, g = test.round_winner.to_numpy(), test.match_id.to_numpy()
     tie = core.fit_tie_rule(train.alive_diff, train.round_winner)
@@ -181,12 +259,13 @@ def evaluate(train, test, models, cols, final):
     prob = {}
     for m, pipe in models.items():
         pred[m] = pipe.predict(test[cols])
-        prob[m] = pipe.predict_proba(test[cols])[:, list(pipe.classes_).index("CT")]
+        prob[m] = ct_prob(m, pipe, on, train, test, cols, folds)
     yct = (y == "CT").astype(float)
     boot = {"accuracy": core.cluster_bootstrap(y, pred, g, acc), "macro-F1": core.cluster_bootstrap(y, pred, g, macro_f1),
-            "Brier": core.cluster_bootstrap(yct, prob, g, brier)}
+            "Brier": core.cluster_bootstrap(yct, prob, g, brier), "ROC-AUC": core.cluster_bootstrap(yct, prob, g, roc_auc)}
     point = {"accuracy": {k: acc(y, p) for k, p in pred.items()}, "macro-F1": {k: macro_f1(y, p) for k, p in pred.items()},
-             "Brier": {k: brier(yct, p) for k, p in prob.items()}}
+             "Brier": {k: brier(yct, p) for k, p in prob.items()}, "ROC-AUC": {k: roc_auc(yct, p) for k, p in prob.items()}}
+    class_m = {k: class_metrics(y, p) for k, p in pred.items()}
     sl = core.alive_slice(test.alive_diff)
     slices = []
     for s in core.SLICES:
@@ -200,7 +279,7 @@ def evaluate(train, test, models, cols, final):
                                 random_state=core.SEED)
     imp = pd.DataFrame({"column": cols, "mean": pi.importances_mean, "sd": pi.importances_std}) \
         .sort_values("mean", ascending=False, kind="stable")
-    return {"y": y, "yct": yct, "tie": tie, "pred": pred, "prob": prob, "boot": boot, "point": point,
+    return {"y": y, "yct": yct, "tie": tie, "pred": pred, "prob": prob, "boot": boot, "point": point, "class_m": class_m,
             "slices": pd.DataFrame(slices), "imp": imp}
 
 
@@ -244,15 +323,17 @@ def fig08(ev, dacc, ref, final):
     r = dacc[(dacc.a == final) & (dacc.b == ref)].iloc[0]
     fig.suptitle(f"On unseen matches {final} beats the {ref} by {r['diff']:+.3f} accuracy\n"
                  f"(95% CI {r.lo:+.3f} to {r.hi:+.3f}); the majority class is far behind", x=0.02, ha="left", fontsize=10)
+    bonf_pct = round(BONF, 2)
     caption(fig, f"Test part: {len(ev['y']):,} rounds. Left: 95% CI, match-level cluster bootstrap (2,000 resamples). "
-            "Right: same resamples, paired;\nthick bar 95% CI, thin bar Bonferroni-width (99.17%) interval for 6 comparisons.")
+            f"Right: same resamples, paired;\nthick bar 95% CI, thin bar Bonferroni-width ({bonf_pct}%) interval for {len(PAIRS)} model comparisons plus {len(MODELS)} vs {ref}.")
     fig.savefig(FIG / "fig08_test_comparison.png")
     plt.close(fig)
 
 
 def fig09(ev):
-    names = ["alive rule", "LR", "DT", "RF"]
-    fig, axes = plt.subplots(1, 4, figsize=(6.5, 2.9), sharey=True)
+    names = ["alive rule"] + list(MODELS)
+    fig, axes = plt.subplots(2, 4, figsize=(6.5, 3.5), sharey=True)
+    axes = axes.flatten()
     miss = {}
     for ax, k in zip(axes, names):
         d = ConfusionMatrixDisplay.from_predictions(ev["y"], ev["pred"][k], labels=["CT", "T"], normalize="true",
@@ -260,14 +341,17 @@ def fig09(ev):
         cnt = pd.crosstab(pd.Categorical(ev["y"], ["CT", "T"]), pd.Categorical(ev["pred"][k], ["CT", "T"]), dropna=False).to_numpy()
         for (i, j), txt in np.ndenumerate(d.text_):
             txt.set_text(f"{cnt[i, j]:,}\n{d.confusion_matrix[i, j]:.0%}")
-            txt.set_fontsize(7)
+            txt.set_fontsize(6)
         miss[k] = d.confusion_matrix[0, 1]
-        ax.set_title(k, fontsize=8)
-        ax.set(xlabel="Predicted winner", ylabel="True winner" if k == names[0] else "")
+        ax.set_title(k, fontsize=7)
+        ax.set(xlabel="Predicted" if ax in axes[-4:] else "", ylabel="True" if k == names[0] else "")
         ax.grid(False)
+    for ax in axes[len(names):]:
+        ax.axis("off")
+    model_miss = [miss[m] for m in MODELS]
     fig.suptitle(f"The rule calls {miss['alive rule']:.0%} of CT wins for T (ties go to {ev['tie']}); "
-                 f"the models {min(miss[m] for m in names[1:]):.0%}-{max(miss[m] for m in names[1:]):.0%}",
-                 x=0.02, ha="left", fontsize=10)
+                 f"the models {min(model_miss):.0%}-{max(model_miss):.0%}",
+                 x=0.02, ha="left", fontsize=9)
     caption(fig, "Test part. Cells: count and share of the true-winner row; shade = row share.")
     fig.savefig(FIG / "fig09_confusion.png")
     plt.close(fig)
@@ -282,12 +366,13 @@ def fig10(ev, dbr):
                                             name=f"{m}: Brier {v:.3f} [{lo:.3f}, {hi:.3f}]")
     ax.set(xlabel="Predicted probability of a CT win", ylabel="Observed CT win share", xlim=(0, 1), ylim=(0, 1),
            aspect="equal")
-    ax.legend(loc="upper left", fontsize=7)
-    r = dbr.set_index(["a", "b"])  # pairs LR-DT, LR-RF, DT-RF; Bonferroni-width intervals decide the title
-    lr_rf = "indistinguishable" if r.blo["LR", "RF"] <= 0 <= r.bhi["LR", "RF"] else "different"
-    dt = "worse than both" if r.bhi["LR", "DT"] < 0 and r.blo["DT", "RF"] > 0 else "not clearly worse than both"
-    ax.set_title(f"Brier score: LR and RF {lr_rf}; DT {dt}\n(paired, Bonferroni-width 98.33% intervals, test part)",
-                 loc="left", fontsize=9)
+    ax.legend(loc="lower right", fontsize=6.5)
+    br = ev["point"]["Brier"]
+    best, worst = min(MODELS, key=br.get), max(MODELS, key=br.get)
+    r = dbr[dbr.a.isin([best, worst]) & dbr.b.isin([best, worst])].iloc[0]  # the pair, in either order
+    ax.set_title(f"Brier score: {best} lowest ({br[best]:.3f}), {worst} highest ({br[worst]:.3f}); their paired\n"
+                 f"Bonferroni-width {BONF_BRIER:.2f}% interval {'excludes' if r.blo > 0 or r.bhi < 0 else 'includes'} 0 "
+                 f"(test part)", loc="left", fontsize=9)
     caption(fig, "Test part, 10 quantile bins per model. Brier: 95% CI, match-level cluster bootstrap.\n"
             "Dotted diagonal: perfect calibration.")
     fig.savefig(FIG / "fig10_calibration.png")
@@ -339,19 +424,30 @@ def test_text(ev, test, ref, final, dacc, dbr):
     pt, bt = ev["point"], ev["boot"]
     mtab = pd.DataFrame([{"predictor": k, "accuracy [95% CI]": fmt_ci(pt["accuracy"][k], *core.ci(bt["accuracy"][k])),
                           "macro-F1 [95% CI]": fmt_ci(pt["macro-F1"][k], *core.ci(bt["macro-F1"][k])),
+                          "ROC-AUC [95% CI]": fmt_ci(pt["ROC-AUC"][k], *core.ci(bt["ROC-AUC"][k])) if k in pt["ROC-AUC"] else "-",
                           "Brier [95% CI]": fmt_ci(pt["Brier"][k], *core.ci(bt["Brier"][k])) if k in pt["Brier"] else "-"}
                          for k in ev["pred"]])
+    cls = pd.DataFrame(ev["class_m"]).T.rename_axis("predictor").reset_index()
+    y, pred = ev["y"], ev["pred"]
+    tied = (test.alive_diff == 0).to_numpy()
+    gain = int((pred[final] == y).sum() - (pred[ref] == y).sum())
+    gain_tied = int((pred[final][tied] == y[tied]).sum() - (pred[ref][tied] == y[tied]).sum())
+    long = pd.DataFrame([{"predictor": k, "metric": metric, "value": v, "lo": core.ci(bt[metric][k])[0],
+                          "hi": core.ci(bt[metric][k])[1]} for metric, d in pt.items() for k, v in d.items()])
+    for name, t in (("test_metrics", long), ("test_class_metrics", cls), ("test_slices", ev["slices"]),
+                    ("test_pairs", pd.concat([dacc.assign(metric="accuracy"), dbr.assign(metric="Brier")]))):
+        save_table(t, name)
     ctab = pd.DataFrame([{"predictor": k, **{f"true {a}, predicted {b}": int(((ev["y"] == a) & (p == b)).sum())
                                              for a in ("CT", "T") for b in ("CT", "T")}} for k, p in ev["pred"].items()])
     dtab = pd.DataFrame({"comparison": [f"{r.a} - {r.b}" for r in dacc.itertuples()],
                          "accuracy difference": [f"{v:+.3f}" for v in dacc["diff"]],
                          "95% CI": [f"[{lo:+.3f}, {hi:+.3f}]" for lo, hi in zip(dacc.lo, dacc.hi)],
-                         "Bonferroni-width 99.17% CI": [f"[{lo:+.3f}, {hi:+.3f}]" for lo, hi in zip(dacc.blo, dacc.bhi)],
+                         f"Bonferroni-width {round(BONF, 2)}% CI": [f"[{lo:+.3f}, {hi:+.3f}]" for lo, hi in zip(dacc.blo, dacc.bhi)],
                          "95% CI excludes 0": ["yes" if lo > 0 or hi < 0 else "no" for lo, hi in zip(dacc.lo, dacc.hi)]})
     btab = pd.DataFrame({"comparison": [f"{r.a} - {r.b}" for r in dbr.itertuples()],
                          "Brier difference": [f"{v:+.4f}" for v in dbr["diff"]],
                          "95% CI": [f"[{lo:+.4f}, {hi:+.4f}]" for lo, hi in zip(dbr.lo, dbr.hi)],
-                         "Bonferroni-width 98.33% CI": [f"[{lo:+.4f}, {hi:+.4f}]" for lo, hi in zip(dbr.blo, dbr.bhi)]})
+                         f"Bonferroni-width {round(BONF_BRIER, 2)}% CI": [f"[{lo:+.4f}, {hi:+.4f}]" for lo, hi in zip(dbr.blo, dbr.bhi)]})
     s = ev["slices"]
     stab = s.assign(cell=[fmt_ci(a, lo, hi) for a, lo, hi in zip(s.acc, s.lo, s.hi)]) \
         .pivot(index=["slice", "n", "matches"], columns="predictor", values="cell") \
@@ -359,22 +455,44 @@ def test_text(ev, test, ref, final, dacc, dbr):
     itab = ev["imp"].assign(**{"accuracy drop": [f"{round(m, 4) + 0:.4f} ± {sd:.4f}" for m, sd in zip(ev["imp"]["mean"], ev["imp"].sd)]})[
         ["column", "accuracy drop"]]
     prim = dacc[(dacc.a == final) & (dacc.b == ref)].iloc[0]
-    return f"""## Test evaluation (single use of the test part)
+    n_comp = len(MODELS) + len(PAIRS)
+    tail, tail_b = (100 - BONF) / 2, (100 - BONF_BRIER) / 2
+    return f"""## Test evaluation
 
-The three models were refitted once on the whole training part with the chosen group and the best parameters above;
+### Use of the test part
+
+LR, DT and RF were already evaluated on this test part at the progress stage. The split, the chosen feature group
+and the parameters of these three models are unchanged, so their numbers below are the same as then. KNN, SVM and
+MLP were added afterwards and tuned on the training part only, on the shared folds and on the feature group that
+was already fixed. No setting of any model was changed after seeing a test result. The test part is therefore
+not untouched for the three older models, and the final best model is chosen by CV accuracy, not by test accuracy.
+
+### Results
+
+The {len(MODELS)} models were refitted once on the whole training part with the chosen group and the best parameters above;
 the majority baseline and the players-alive rule were fitted on the training part (tie side on the whole training
-part: **{ev["tie"]}**). They were then evaluated once on the test part: {len(test):,} rows (= rounds),
+part: **{ev["tie"]}**). They were then evaluated on the test part: {len(test):,} rows (= rounds),
 {test.match_id.nunique()} matches, CT share {(ev["y"] == "CT").mean():.3f}; no test match is in the training part.
 
 Intervals: 2.5 and 97.5 percentiles of a match-level cluster bootstrap (2,000 resamples of the test matches, seed
 {core.SEED}); all predictors are scored on the same resamples, so differences are paired. Intervals are per
 comparison and descriptive. The pre-declared primary comparison is the final best model minus the reference baseline:
-**{final} - {ref} = {prim['diff']:+.3f}, 95% CI [{prim.lo:+.3f}, {prim.hi:+.3f}]**. For the 6 paired accuracy
-differences a Bonferroni-width interval (0.42 and 99.58 percentiles) is also given, and for the 3 paired Brier
-differences between models one at 98.33% (0.83 and 99.17 percentiles). Brier score: mean squared error of
-the predicted CT-win probability (lower is better; models only).
+**{final} - {ref} = {prim['diff']:+.3f}, 95% CI [{prim.lo:+.3f}, {prim.hi:+.3f}]**. For the {n_comp} paired accuracy
+differences ({len(MODELS)} models against the {ref} and {len(PAIRS)} pairs of models) a Bonferroni-width
+{BONF:.2f}% interval ({tail:.2f} and {100 - tail:.2f} percentiles) is also given, and for the {len(PAIRS)} paired
+Brier differences between models one at {BONF_BRIER:.2f}% ({tail_b:.2f} and {100 - tail_b:.2f} percentiles); with
+2,000 resamples such extreme percentiles rest on the few most extreme resamples and are rough.
+
+Brier score: mean squared error of the predicted CT-win probability (lower is better). ROC-AUC: probability that a
+CT win gets a higher predicted CT probability than a T win (ties count half). Both need probabilities, so models
+only. The SVM has no probability output: its labels come from the fitted model, its probability from Platt scaling
+(a sigmoid fitted on out-of-fold decision values of the shared match-grouped folds, training part only).
 
 {md(mtab)}
+
+Precision, recall and F1 per class (a predictor that never predicts a class gets 0 for it):
+
+{md(cls.set_index("predictor").map("{:.3f}".format).reset_index())}
 
 Confusion counts on the test part:
 
@@ -395,6 +513,11 @@ each slice. Secondary analysis: no claim rests on a single slice interval.
 
 {md(stab)}
 
+Where the gain comes from: {final} predicts {(pred[final] == y).sum():,} test rounds correctly, the {ref}
+{(pred[ref] == y).sum():,}, a net gain of {gain:+d} rounds. {gain_tied:+d} of them are rounds with players alive tied
+({int(tied.sum()):,} of the {len(test):,} test rounds), that is {gain_tied / gain:.0%} of the net gain. This is a
+decomposition of the test counts, without an interval.
+
 ### Permutation importance ({final}, test part)
 
 Drop in test accuracy when one input column is permuted (10 repeats, mean ± SD). This measures predictive
@@ -407,14 +530,7 @@ overlapping information and share credit.
 
 def main():
     core.style()
-    df = core.add_ids(core.load())
-    core.validate(df)
-    df = core.add_diffs(df)
-    sub = core.study(df)
-    tr_idx, te_idx = core.holdout(sub)
-    train, test = sub.iloc[tr_idx], sub.iloc[te_idx]
-    assert not set(train.match_id) & set(test.match_id)
-    folds = core.cv_folds(train)
+    df, train, test, folds = core.splits()
 
     ftab = pd.DataFrame([{"fold": i + 1, "fit rows": len(f), "validation rows": len(v),
                           "validation matches": train.match_id.iloc[v].nunique(),
@@ -422,9 +538,7 @@ def main():
                          for i, (f, v) in enumerate(folds)])
     base = baselines_cv(train, folds)
     ref = max(base, key=lambda k: base[k][:, 0].mean())
-    ab = ablation(train, folds)
-    best, bar, chosen = one_se(ab)
-    on = ab[ab.group == chosen].set_index("model")
+    ab, best, bar, chosen, on = select(train, folds)
     final = on.acc.idxmax()
     lk = leakage_demo(df, train)
     fig06(ab, base, chosen)
@@ -432,7 +546,7 @@ def main():
 
     # Everything above is fixed before this point; the test part is used once, below.
     cols = core.group_cols(chosen)
-    ev = evaluate(train, test, frozen(on, cols, train), cols, final)
+    ev = evaluate(train, test, frozen(on, cols, train), cols, final, on, folds)
     dacc = diffs(ev, "accuracy", [(m, ref) for m in MODELS] + PAIRS, BONF)
     dbr = diffs(ev, "Brier", PAIRS, BONF_BRIER)
     fig08(ev, dacc, ref, final)
@@ -448,7 +562,13 @@ def main():
     wide_f1 = ab.assign(cell=[pm(a, s) for a, s in zip(ab.f1, ab.f1_sd)]).pivot(index="group", columns="model", values="cell")
     ptab = pd.DataFrame({"model": on.index, "accuracy": [pm(a, s) for a, s in zip(on.acc, on.acc_sd)],
                          "macro-F1": [pm(a, s) for a, s in zip(on.f1, on.f1_sd)],
+                         "fit-part accuracy": on.train_acc.map("{:.3f}".format).values,
+                         "fit minus validation": (on.train_acc - on.acc).map("{:+.3f}".format).values,
                          "best parameters": [", ".join(f"{k}={v}" for k, v in p.items()) for p in on.params]})
+    gtab = pd.DataFrame([{"model": m, "estimator": repr(est).replace("\n", "").replace("  ", ""),
+                          "grid": "; ".join(f"{k} in {v}" for k, v in grid.items()),
+                          "tuned on": "G1..G6" if m in ABLATION else chosen.split()[0]}
+                         for m, (est, grid) in MODELS.items()])
     ltab = lk.assign(accuracy=[pm(a, s) for a, s in zip(lk.acc, lk.acc_sd)]) \
         .pivot(index=["population", "model"], columns="scheme", values="accuracy")[list(SCHEMES)] \
         .rename(columns=SCHEMES).reindex(lk.population.unique(), level=0).reset_index()
@@ -481,8 +601,9 @@ Reference baseline (higher mean CV accuracy): **{ref}**.
 ## Feature-group ablation
 
 Groups are cumulative: {"; ".join(f"`{g}` adds {len(c)} columns" for g, c in core.GROUPS.items())}.
-Per model and group the table gives the best grid point by mean CV accuracy (grids as in `docs/plan.md` section 7;
-best-of-grid is slightly optimistic, equally for every cell).
+Per model and group the table gives the best grid point by mean CV accuracy (grids in the next section;
+best-of-grid is slightly optimistic, equally for every cell). The ablation runs for {", ".join(ABLATION)} only: the
+feature group was chosen on these three models before the others were added, and it stays fixed.
 
 Accuracy:
 
@@ -499,6 +620,16 @@ Best pair: **{best.model}** with **{best.group}**, accuracy {pm(best.acc, best.a
 
 Chosen feature group (used for every model): **{chosen}** ({len(core.group_cols(chosen))} columns).
 Full group G6 for comparison: {", ".join(f"{m} {pm(a, s)}" for m, a, s in ab[ab.group == list(core.GROUPS)[-1]][["model", "acc", "acc_sd"]].values)}.
+
+Grids (every grid point with its fit-part and validation accuracy is in `tables/cv_grid.csv`). All models except
+DT and RF get standardised inputs. For the MLP `max_iter` is the number of epochs; it is tuned on the match-grouped
+folds instead of an internal early-stopping split of rows, which would put rounds of one match on both sides.
+
+{md(gtab)}
+
+Best grid point of each model on the chosen group. "Fit-part accuracy" is the mean accuracy on the four fifths a
+fold's model was fitted on; its distance to the validation accuracy shows how much the model adapts to its training
+rounds (`reports/diagnostics.md`).
 
 {md(ptab)}
 
@@ -523,7 +654,7 @@ with 6 players alive.
 {test_text(ev, test, ref, final, dacc, dbr)}
 ## Figures
 
-{chr(10).join(f"- `figures/{f.name}`" for f in sorted(FIG.glob("fig*.png")) if f.name >= "fig06")}
+{chr(10).join(f"- `figures/{f.name}`" for f in sorted(FIG.glob("fig*.png")) if "fig06" <= f.name[:5] <= "fig12")}
 """
     REPORT.write_text(text)
     rf = lk[lk.model == "RF"].set_index(["population", "scheme"]).acc.round(3).to_dict()

@@ -1,0 +1,16 @@
+model,fold,unstable,acc
+DT chosen,0,0.405514,0.713957
+DT unlimited,0,0.750718,0.656289
+RF chosen,0,0.261344,0.719586
+DT chosen,1,0.416955,0.715802
+DT unlimited,1,0.738178,0.669493
+RF chosen,1,0.240484,0.723126
+DT chosen,2,0.379988,0.712782
+DT unlimited,2,0.740312,0.657721
+RF chosen,2,0.238288,0.722209
+DT chosen,3,0.483927,0.704248
+DT unlimited,3,0.752583,0.650976
+RF chosen,3,0.250287,0.722331
+DT chosen,4,0.430139,0.717494
+DT unlimited,4,0.73037,0.662413
+RF chosen,4,0.243649,0.741859
