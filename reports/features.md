@@ -33,7 +33,18 @@ one fold SD of the full model (LR 0.009, RF 0.007).
 
 ## Grouped permutation importance
 
-Skipped: `core.CONCEPTS` is empty, so no concepts are defined and fig21 is not drawn.
+Per fold the model is fitted on the fit part; then all columns of one concept are permuted together (one row
+permutation, so the columns stay aligned) in the validation part and the drop in validation accuracy is recorded
+(10 repeats per fold; mean ± SD of the 5 fold means). Models: LR and SVM (logistic regression and
+the model with the highest CV accuracy). `figures/fig21_grouped_importance.png`, `tables/grouped_importance.csv`.
+
+| concept | columns | LR | SVM |
+| --- | --- | --- | --- |
+| players alive | ct_players_alive, t_players_alive, alive_diff | +0.0171 ± 0.0060 | +0.0175 ± 0.0028 |
+| health | ct_health, t_health, health_diff | +0.0238 ± 0.0064 | +0.0289 ± 0.0016 |
+| armor | ct_armor, t_armor, armor_diff | +0.0431 ± 0.0063 | +0.0305 ± 0.0024 |
+| helmets | ct_helmets, t_helmets, helmets_diff | +0.0106 ± 0.0078 | +0.0172 ± 0.0041 |
+| defuse kits | ct_defuse_kits | +0.0086 ± 0.0053 | +0.0154 ± 0.0024 |
 
 ## Logistic-regression coefficients
 

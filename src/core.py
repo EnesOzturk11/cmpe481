@@ -46,8 +46,15 @@ def group_cols(name):
 
 # Concept -> columns of the chosen group (G3, 13 columns) that are permuted together in the grouped permutation
 # importance of src/features.py. Every column of group_cols("G3 +helmets/kits") must be in exactly one concept.
-# TODO(human): fill in the concepts.
-CONCEPTS = {}
+# One concept per quantity, with the same names as the removal experiment, so that the two analyses can be compared:
+# a raw column and its difference column carry the same information and must be permuted together.
+CONCEPTS = {
+    "players alive": ["ct_players_alive", "t_players_alive", "alive_diff"],
+    "health": ["ct_health", "t_health", "health_diff"],
+    "armor": ["ct_armor", "t_armor", "armor_diff"],
+    "helmets": ["ct_helmets", "t_helmets", "helmets_diff"],
+    "defuse kits": ["ct_defuse_kits"],
+}
 
 
 def load(path=RAW):
