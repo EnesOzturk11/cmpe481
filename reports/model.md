@@ -34,8 +34,9 @@ Reference baseline (higher mean CV accuracy): **alive rule**.
 ## Feature-group ablation
 
 Groups are cumulative: `G1 alive` adds 3 columns; `G2 +health/armor` adds 6 columns; `G3 +helmets/kits` adds 4 columns; `G4 +weapons/grenades` adds 80 columns; `G5 +money` adds 3 columns; `G6 +score/map` adds 4 columns.
-Per model and group the table gives the best grid point by mean CV accuracy (grids as in `docs/plan.md` section 7;
-best-of-grid is slightly optimistic, equally for every cell).
+Per model and group the table gives the best grid point by mean CV accuracy (grids in the next section;
+best-of-grid is slightly optimistic, equally for every cell). The ablation runs for LR, DT, RF only: the
+feature group was chosen on these three models before the others were added, and it stays fixed.
 
 Accuracy:
 
@@ -67,14 +68,34 @@ LR's curve: smallest group with mean accuracy >= 0.733 - 0.010/sqrt(5) = 0.729.
 Chosen feature group (used for every model): **G3 +helmets/kits** (13 columns).
 Full group G6 for comparison: LR 0.733 ± 0.010, DT 0.714 ± 0.007, RF 0.733 ± 0.007.
 
-| model | accuracy | macro-F1 | best parameters |
+Grids (every grid point with its fit-part and validation accuracy is in `tables/cv_grid.csv`). All models except
+DT and RF get standardised inputs. For the MLP `max_iter` is the number of epochs; it is tuned on the match-grouped
+folds instead of an internal early-stopping split of rows, which would put rounds of one match on both sides.
+
+| model | estimator | grid | tuned on |
 | --- | --- | --- | --- |
-| LR | 0.732 ± 0.008 | 0.731 ± 0.008 | C=0.1 |
-| DT | 0.722 ± 0.004 | 0.719 ± 0.005 | max_depth=5, min_samples_leaf=50 |
-| RF | 0.732 ± 0.009 | 0.731 ± 0.009 | max_features=sqrt, min_samples_leaf=20 |
+| LR | LogisticRegression(max_iter=2000) | C in [0.01, 0.1, 1, 10] | G1..G6 |
+| DT | DecisionTreeClassifier(random_state=42) | max_depth in [3, 5, 7, 10]; min_samples_leaf in [20, 50] | G1..G6 |
+| RF | RandomForestClassifier(n_estimators=300, n_jobs=-1, random_state=42) | max_features in ['sqrt', 0.33]; min_samples_leaf in [1, 5, 20] | G1..G6 |
+| KNN | KNeighborsClassifier() | n_neighbors in [5, 15, 31, 61, 101]; weights in ['uniform', 'distance'] | G3 |
+| SVM | SVC() | C in [0.1, 1, 10]; gamma in ['scale', 0.01, 0.1] | G3 |
+| MLP | MLPClassifier(hidden_layer_sizes=(64, 32, 16), random_state=42) | alpha in [0.0001, 0.01, 1]; max_iter in [20, 50, 100] | G3 |
+
+Best grid point of each model on the chosen group. "Fit-part accuracy" is the mean accuracy on the four fifths a
+fold's model was fitted on; its distance to the validation accuracy shows how much the model adapts to its training
+rounds (`reports/diagnostics.md`).
+
+| model | accuracy | macro-F1 | fit-part accuracy | fit minus validation | best parameters |
+| --- | --- | --- | --- | --- | --- |
+| LR | 0.732 ± 0.008 | 0.731 ± 0.008 | 0.731 | -0.001 | C=0.1 |
+| DT | 0.722 ± 0.004 | 0.719 ± 0.005 | 0.730 | +0.008 | max_depth=5, min_samples_leaf=50 |
+| RF | 0.732 ± 0.009 | 0.731 ± 0.009 | 0.777 | +0.045 | max_features=sqrt, min_samples_leaf=20 |
+| KNN | 0.732 ± 0.007 | 0.731 ± 0.007 | 0.737 | +0.005 | n_neighbors=101, weights=uniform |
+| SVM | 0.735 ± 0.005 | 0.733 ± 0.005 | 0.737 | +0.001 | C=1, gamma=0.01 |
+| MLP | 0.735 ± 0.008 | 0.734 ± 0.008 | 0.738 | +0.003 | alpha=1, max_iter=50 |
 
 Final best model (highest CV accuracy on the chosen group, unrounded:
-RF 0.7322, LR 0.7317, DT 0.7224): **RF**.
+SVM 0.7354, MLP 0.7352, RF 0.7322, KNN 0.7319, LR 0.7317, DT 0.7224): **SVM**.
 Differences in the third decimal are well inside one fold SD; the test part decides nothing about this choice.
 Reference baseline: **alive rule**. These choices are fixed before the test part is evaluated.
 
@@ -99,28 +120,60 @@ with 6 players alive.
 | all snapshots | LR | 0.722 ± 0.002 | 0.717 ± 0.004 | 0.715 ± 0.004 |
 | all snapshots | RF | 0.836 ± 0.003 | 0.717 ± 0.002 | 0.717 ± 0.004 |
 
-## Test evaluation (single use of the test part)
+## Test evaluation
 
-The three models were refitted once on the whole training part with the chosen group and the best parameters above;
+### Use of the test part
+
+LR, DT and RF were already evaluated on this test part at the progress stage. The split, the chosen feature group
+and the parameters of these three models are unchanged, so their numbers below are the same as then. KNN, SVM and
+MLP were added afterwards and tuned on the training part only, on the shared folds and on the feature group that
+was already fixed. No setting of any model was changed after seeing a test result. The test part is therefore
+not untouched for the three older models, and the final best model is chosen by CV accuracy, not by test accuracy.
+
+### Results
+
+The 6 models were refitted once on the whole training part with the chosen group and the best parameters above;
 the majority baseline and the players-alive rule were fitted on the training part (tie side on the whole training
-part: **T**). They were then evaluated once on the test part: 2,180 rows (= rounds),
+part: **T**). They were then evaluated on the test part: 2,180 rows (= rounds),
 120 matches, CT share 0.516; no test match is in the training part.
 
 Intervals: 2.5 and 97.5 percentiles of a match-level cluster bootstrap (2,000 resamples of the test matches, seed
 42); all predictors are scored on the same resamples, so differences are paired. Intervals are per
 comparison and descriptive. The pre-declared primary comparison is the final best model minus the reference baseline:
-**RF - alive rule = +0.060, 95% CI [+0.038, +0.082]**. For the 6 paired accuracy
-differences a Bonferroni-width interval (0.42 and 99.58 percentiles) is also given, and for the 3 paired Brier
-differences between models one at 98.33% (0.83 and 99.17 percentiles). Brier score: mean squared error of
-the predicted CT-win probability (lower is better; models only).
+**SVM - alive rule = +0.054, 95% CI [+0.032, +0.076]**. For the 21 paired accuracy
+differences (6 models against the alive rule and 15 pairs of models) a Bonferroni-width
+99.76% interval (0.12 and 99.88 percentiles) is also given, and for the 15 paired
+Brier differences between models one at 99.67% (0.17 and 99.83 percentiles); with
+2,000 resamples such extreme percentiles rest on the few most extreme resamples and are rough.
 
-| predictor | accuracy [95% CI] | macro-F1 [95% CI] | Brier [95% CI] |
-| --- | --- | --- | --- |
-| majority | 0.516 [0.491, 0.541] | 0.340 [0.329, 0.351] | - |
-| alive rule | 0.675 [0.654, 0.694] | 0.662 [0.641, 0.682] | - |
-| LR | 0.736 [0.718, 0.754] | 0.735 [0.717, 0.753] | 0.168 [0.161, 0.176] |
-| DT | 0.722 [0.703, 0.740] | 0.719 [0.699, 0.736] | 0.174 [0.167, 0.181] |
-| RF | 0.734 [0.716, 0.752] | 0.734 [0.715, 0.751] | 0.167 [0.161, 0.174] |
+Brier score: mean squared error of the predicted CT-win probability (lower is better). ROC-AUC: probability that a
+CT win gets a higher predicted CT probability than a T win (ties count half). Both need probabilities, so models
+only. The SVM has no probability output: its labels come from the fitted model, its probability from Platt scaling
+(a sigmoid fitted on out-of-fold decision values of the shared match-grouped folds, training part only).
+
+| predictor | accuracy [95% CI] | macro-F1 [95% CI] | ROC-AUC [95% CI] | Brier [95% CI] |
+| --- | --- | --- | --- | --- |
+| majority | 0.516 [0.491, 0.541] | 0.340 [0.329, 0.351] | - | - |
+| alive rule | 0.675 [0.654, 0.694] | 0.662 [0.641, 0.682] | - | - |
+| LR | 0.736 [0.718, 0.754] | 0.735 [0.717, 0.753] | 0.827 [0.810, 0.843] | 0.168 [0.161, 0.176] |
+| DT | 0.722 [0.703, 0.740] | 0.719 [0.699, 0.736] | 0.813 [0.796, 0.828] | 0.174 [0.167, 0.181] |
+| RF | 0.734 [0.716, 0.752] | 0.734 [0.715, 0.751] | 0.829 [0.813, 0.845] | 0.167 [0.161, 0.174] |
+| KNN | 0.737 [0.718, 0.756] | 0.736 [0.717, 0.755] | 0.829 [0.812, 0.844] | 0.168 [0.161, 0.174] |
+| SVM | 0.729 [0.710, 0.747] | 0.726 [0.707, 0.745] | 0.826 [0.809, 0.842] | 0.171 [0.163, 0.179] |
+| MLP | 0.729 [0.709, 0.748] | 0.728 [0.708, 0.747] | 0.829 [0.813, 0.845] | 0.168 [0.161, 0.175] |
+
+Precision, recall and F1 per class (a predictor that never predicts a class gets 0 for it):
+
+| predictor | CT precision | CT recall | CT F1 | T precision | T recall | T F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| majority | 0.516 | 1.000 | 0.680 | 0.000 | 0.000 | 0.000 |
+| alive rule | 0.826 | 0.468 | 0.597 | 0.612 | 0.895 | 0.727 |
+| LR | 0.731 | 0.772 | 0.751 | 0.742 | 0.698 | 0.719 |
+| DT | 0.700 | 0.808 | 0.750 | 0.755 | 0.631 | 0.687 |
+| RF | 0.732 | 0.764 | 0.748 | 0.737 | 0.703 | 0.719 |
+| KNN | 0.733 | 0.771 | 0.752 | 0.742 | 0.701 | 0.721 |
+| SVM | 0.711 | 0.798 | 0.752 | 0.753 | 0.655 | 0.701 |
+| MLP | 0.726 | 0.761 | 0.743 | 0.732 | 0.695 | 0.713 |
 
 Confusion counts on the test part:
 
@@ -131,40 +184,75 @@ Confusion counts on the test part:
 | LR | 868 | 256 | 319 | 737 |
 | DT | 908 | 216 | 390 | 666 |
 | RF | 859 | 265 | 314 | 742 |
+| KNN | 867 | 257 | 316 | 740 |
+| SVM | 897 | 227 | 364 | 692 |
+| MLP | 855 | 269 | 322 | 734 |
 
 Paired accuracy differences:
 
-| comparison | accuracy difference | 95% CI | Bonferroni-width 99.17% CI | 95% CI excludes 0 |
+| comparison | accuracy difference | 95% CI | Bonferroni-width 99.76% CI | 95% CI excludes 0 |
 | --- | --- | --- | --- | --- |
-| LR - alive rule | +0.061 | [+0.041, +0.083] | [+0.034, +0.088] | yes |
-| DT - alive rule | +0.047 | [+0.025, +0.071] | [+0.016, +0.077] | yes |
-| RF - alive rule | +0.060 | [+0.038, +0.082] | [+0.030, +0.088] | yes |
-| LR - DT | +0.014 | [+0.001, +0.028] | [-0.004, +0.034] | yes |
-| LR - RF | +0.002 | [-0.010, +0.014] | [-0.013, +0.019] | no |
-| DT - RF | -0.012 | [-0.027, +0.003] | [-0.033, +0.008] | no |
+| LR - alive rule | +0.061 | [+0.041, +0.083] | [+0.030, +0.095] | yes |
+| DT - alive rule | +0.047 | [+0.025, +0.071] | [+0.011, +0.080] | yes |
+| RF - alive rule | +0.060 | [+0.038, +0.082] | [+0.027, +0.093] | yes |
+| KNN - alive rule | +0.062 | [+0.041, +0.084] | [+0.031, +0.096] | yes |
+| SVM - alive rule | +0.054 | [+0.032, +0.076] | [+0.021, +0.088] | yes |
+| MLP - alive rule | +0.054 | [+0.034, +0.075] | [+0.024, +0.085] | yes |
+| LR - DT | +0.014 | [+0.001, +0.028] | [-0.007, +0.036] | yes |
+| LR - RF | +0.002 | [-0.010, +0.014] | [-0.017, +0.020] | no |
+| LR - KNN | -0.001 | [-0.015, +0.013] | [-0.022, +0.021] | no |
+| LR - SVM | +0.007 | [-0.003, +0.017] | [-0.008, +0.024] | no |
+| LR - MLP | +0.007 | [-0.002, +0.017] | [-0.006, +0.021] | no |
+| DT - RF | -0.012 | [-0.027, +0.003] | [-0.037, +0.011] | no |
+| DT - KNN | -0.015 | [-0.030, -0.001] | [-0.039, +0.007] | yes |
+| DT - SVM | -0.007 | [-0.019, +0.006] | [-0.026, +0.013] | no |
+| DT - MLP | -0.007 | [-0.021, +0.006] | [-0.028, +0.014] | no |
+| RF - KNN | -0.003 | [-0.017, +0.011] | [-0.027, +0.022] | no |
+| RF - SVM | +0.006 | [-0.007, +0.017] | [-0.014, +0.023] | no |
+| RF - MLP | +0.006 | [-0.007, +0.017] | [-0.013, +0.023] | no |
+| KNN - SVM | +0.008 | [-0.004, +0.020] | [-0.010, +0.026] | no |
+| KNN - MLP | +0.008 | [-0.003, +0.020] | [-0.009, +0.024] | no |
+| SVM - MLP | +0.000 | [-0.008, +0.008] | [-0.011, +0.012] | no |
 
 Paired Brier differences between models (negative: the first model is better):
 
-| comparison | Brier difference | 95% CI | Bonferroni-width 98.33% CI |
+| comparison | Brier difference | 95% CI | Bonferroni-width 99.67% CI |
 | --- | --- | --- | --- |
-| LR - DT | -0.0059 | [-0.0097, -0.0025] | [-0.0105, -0.0017] |
-| LR - RF | +0.0009 | [-0.0017, +0.0036] | [-0.0022, +0.0042] |
-| DT - RF | +0.0068 | [+0.0036, +0.0101] | [+0.0029, +0.0108] |
+| LR - DT | -0.0059 | [-0.0097, -0.0025] | [-0.0116, -0.0006] |
+| LR - RF | +0.0009 | [-0.0017, +0.0036] | [-0.0029, +0.0046] |
+| LR - KNN | +0.0006 | [-0.0020, +0.0034] | [-0.0031, +0.0045] |
+| LR - SVM | -0.0027 | [-0.0045, -0.0009] | [-0.0053, +0.0001] |
+| LR - MLP | +0.0006 | [-0.0011, +0.0024] | [-0.0022, +0.0031] |
+| DT - RF | +0.0068 | [+0.0036, +0.0101] | [+0.0020, +0.0114] |
+| DT - KNN | +0.0066 | [+0.0029, +0.0102] | [+0.0010, +0.0124] |
+| DT - SVM | +0.0033 | [-0.0010, +0.0077] | [-0.0025, +0.0101] |
+| DT - MLP | +0.0066 | [+0.0029, +0.0102] | [+0.0009, +0.0119] |
+| RF - KNN | -0.0003 | [-0.0024, +0.0019] | [-0.0034, +0.0029] |
+| RF - SVM | -0.0035 | [-0.0066, -0.0005] | [-0.0079, +0.0013] |
+| RF - MLP | -0.0003 | [-0.0024, +0.0020] | [-0.0036, +0.0031] |
+| KNN - SVM | -0.0033 | [-0.0064, -0.0001] | [-0.0077, +0.0015] |
+| KNN - MLP | +0.0000 | [-0.0023, +0.0023] | [-0.0034, +0.0037] |
+| SVM - MLP | +0.0033 | [+0.0009, +0.0056] | [+0.0001, +0.0065] |
 
 ### Accuracy by players-alive difference
 
 Test accuracy [95% CI] per slice of `alive_diff` (CT minus T players alive); the bootstrap resamples matches within
 each slice. Secondary analysis: no claim rests on a single slice interval.
 
-| slice | n | matches | alive rule | LR | DT | RF |
-| --- | --- | --- | --- | --- | --- | --- |
-| <= -2 | 165 | 87 | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] |
-| -1 | 318 | 107 | 0.764 [0.722, 0.808] | 0.767 [0.725, 0.810] | 0.755 [0.712, 0.798] | 0.764 [0.723, 0.805] |
-| 0 | 1060 | 117 | 0.510 [0.476, 0.544] | 0.632 [0.607, 0.656] | 0.608 [0.581, 0.636] | 0.627 [0.600, 0.655] |
-| +1 | 406 | 113 | 0.764 [0.715, 0.807] | 0.776 [0.729, 0.820] | 0.778 [0.732, 0.821] | 0.781 [0.735, 0.823] |
-| >= +2 | 231 | 99 | 0.935 [0.903, 0.964] | 0.931 [0.898, 0.962] | 0.922 [0.886, 0.955] | 0.931 [0.898, 0.962] |
+| slice | n | matches | alive rule | LR | DT | RF | KNN | SVM | MLP |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| <= -2 | 165 | 87 | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] | 0.976 [0.950, 0.994] |
+| -1 | 318 | 107 | 0.764 [0.722, 0.808] | 0.767 [0.725, 0.810] | 0.755 [0.712, 0.798] | 0.764 [0.723, 0.805] | 0.761 [0.720, 0.801] | 0.755 [0.712, 0.797] | 0.764 [0.722, 0.807] |
+| 0 | 1060 | 117 | 0.510 [0.476, 0.544] | 0.632 [0.607, 0.656] | 0.608 [0.581, 0.636] | 0.627 [0.600, 0.655] | 0.634 [0.607, 0.662] | 0.617 [0.593, 0.643] | 0.620 [0.594, 0.647] |
+| +1 | 406 | 113 | 0.764 [0.715, 0.807] | 0.776 [0.729, 0.820] | 0.778 [0.732, 0.821] | 0.781 [0.735, 0.823] | 0.781 [0.735, 0.823] | 0.786 [0.740, 0.827] | 0.771 [0.726, 0.814] |
+| >= +2 | 231 | 99 | 0.935 [0.903, 0.964] | 0.931 [0.898, 0.962] | 0.922 [0.886, 0.955] | 0.931 [0.898, 0.962] | 0.931 [0.898, 0.962] | 0.931 [0.898, 0.962] | 0.931 [0.898, 0.962] |
 
-### Permutation importance (RF, test part)
+Where the gain comes from: SVM predicts 1,589 test rounds correctly, the alive rule
+1,471, a net gain of +118 rounds. +113 of them are rounds with players alive tied
+(1,060 of the 2,180 test rounds), that is 96% of the net gain. This is a
+decomposition of the test counts, without an interval.
+
+### Permutation importance (SVM, test part)
 
 Drop in test accuracy when one input column is permuted (10 repeats, mean ± SD). This measures predictive
 association in this model, not the effect of the game state on the outcome; raw and difference columns carry
@@ -172,19 +260,19 @@ overlapping information and share credit.
 
 | column | accuracy drop |
 | --- | --- |
-| armor_diff | 0.0182 ± 0.0044 |
-| ct_defuse_kits | 0.0116 ± 0.0035 |
-| health_diff | 0.0111 ± 0.0052 |
-| ct_health | 0.0056 ± 0.0035 |
-| ct_players_alive | 0.0043 ± 0.0017 |
-| ct_armor | 0.0035 ± 0.0067 |
-| t_health | 0.0026 ± 0.0029 |
-| alive_diff | 0.0015 ± 0.0026 |
-| t_helmets | 0.0014 ± 0.0028 |
-| helmets_diff | 0.0010 ± 0.0049 |
-| t_armor | 0.0008 ± 0.0024 |
-| ct_helmets | 0.0002 ± 0.0013 |
-| t_players_alive | 0.0000 ± 0.0009 |
+| ct_defuse_kits | 0.0105 ± 0.0038 |
+| health_diff | 0.0073 ± 0.0057 |
+| ct_armor | 0.0067 ± 0.0064 |
+| t_players_alive | 0.0028 ± 0.0027 |
+| ct_health | 0.0024 ± 0.0065 |
+| alive_diff | 0.0013 ± 0.0031 |
+| t_helmets | 0.0000 ± 0.0039 |
+| ct_players_alive | -0.0001 ± 0.0033 |
+| t_health | -0.0001 ± 0.0031 |
+| ct_helmets | -0.0003 ± 0.0010 |
+| t_armor | -0.0011 ± 0.0014 |
+| armor_diff | -0.0013 ± 0.0038 |
+| helmets_diff | -0.0018 ± 0.0026 |
 
 ## Figures
 

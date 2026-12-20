@@ -117,6 +117,18 @@ def test_raw_file():
     assert (v["matches"], v["rounds"], v["study_rows"]) == (701, 18703, 10858)
 
 
+def test_pipeline_scales_all_but_trees():
+    from sklearn.neighbors import KNeighborsClassifier
+    from sklearn.tree import DecisionTreeClassifier
+    assert "scale" in core.make_pipeline(KNeighborsClassifier(), ["a"]).named_steps
+    assert "scale" not in core.make_pipeline(DecisionTreeClassifier(), ["a"]).named_steps
+
+
+def test_concepts_partition_the_chosen_group():
+    cols = [c for v in core.CONCEPTS.values() for c in v]
+    assert not cols or sorted(cols) == sorted(core.group_cols("G3 +helmets/kits"))
+
+
 def test_alive_slices():
     s = core.alive_slice(np.array([-4, -2, -1, 0, 1, 2, 5]))
     assert s.astype(str).tolist() == ["<= -2", "<= -2", "-1", "0", "+1", ">= +2", ">= +2"]

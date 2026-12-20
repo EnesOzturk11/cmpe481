@@ -6,10 +6,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.tree import DecisionTreeClassifier
 
 SEED = 42
 RAW = Path(__file__).resolve().parents[1] / "data/raw/csgo_round_snapshots.csv"
@@ -17,7 +18,8 @@ RAW = Path(__file__).resolve().parents[1] / "data/raw/csgo_round_snapshots.csv"
 # Okabe-Ito colorblind-safe colors; sides keep their color in every figure.
 # Every side-specific quantity is plotted as the CT win share, so only the CT color is drawn.
 CT, GRAY = "#0072B2", "#7F7F7F"
-MODEL_COLORS = {"LR": "#009E73", "DT": "#CC79A7", "RF": "#000000", "majority": GRAY, "alive rule": GRAY}
+MODEL_COLORS = {"LR": "#009E73", "DT": "#CC79A7", "RF": "#000000", "KNN": "#E69F00", "SVM": "#56B4E9",
+                "MLP": "#D55E00", "majority": GRAY, "alive rule": GRAY}
 
 WEAPONS = ("ak47 aug awp bizon cz75auto elite famas g3sg1 galilar glock m249 m4a1s m4a4 mac10 mag7 mp5sd "
            "mp7 mp9 negev nova p90 r8revolver sawedoff scar20 sg553 ssg08 ump45 xm1014 deagle fiveseven "
@@ -40,6 +42,12 @@ def group_cols(name):
     """All columns of a cumulative group, e.g. group_cols('G2 +health/armor')."""
     names = list(GROUPS)
     return [c for n in names[:names.index(name) + 1] for c in GROUPS[n]]
+
+
+# Concept -> columns of the chosen group (G3, 13 columns) that are permuted together in the grouped permutation
+# importance of src/features.py. Every column of group_cols("G3 +helmets/kits") must be in exactly one concept.
+# TODO(human): fill in the concepts.
+CONCEPTS = {}
 
 
 def load(path=RAW):
@@ -182,12 +190,13 @@ def add_diffs(df):
 
 
 def make_pipeline(model, cols):
-    """Map one-hot encoding (only if map is a feature), scaling for logistic regression, then the model."""
+    """Map one-hot encoding (only if map is a feature), scaling for every model except the tree models
+    (splits do not depend on the scale; distances and gradients do), then the model."""
     steps = []
     if "map" in cols:
         enc = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
         steps.append(("enc", ColumnTransformer([("map", enc, ["map"])], remainder="passthrough")))
-    if isinstance(model, LogisticRegression):
+    if not isinstance(model, (DecisionTreeClassifier, RandomForestClassifier)):
         steps.append(("scale", StandardScaler()))
     return Pipeline(steps + [("model", model)])
 
@@ -203,6 +212,18 @@ def cv_folds(train):
     computed once and shared by every model, feature group and baseline."""
     cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
     return list(cv.split(train, train.round_winner, train.match_id))
+
+
+def splits():
+    """Validated full file with ids and differences, training part, test part, shared folds of the training part."""
+    df = add_ids(load())
+    validate(df)
+    df = add_diffs(df)
+    sub = study(df)
+    tr, te = holdout(sub)
+    train, test = sub.iloc[tr], sub.iloc[te]
+    assert not set(train.match_id) & set(test.match_id)
+    return df, train, test, cv_folds(train)
 
 
 def fit_tie_rule(alive_diff, y):

@@ -19,6 +19,17 @@ STATUS = {"included": "Included (snapshot in 74-76 s, no bomb)",
           "c_ended": "(c) round ended before the window"}
 
 
+TAB = ROOT / "reports/tables"
+
+
+def save_table(df, name):
+    """Write reports/tables/<name>.csv. Atomic, so a module reading it during another run never sees half a file."""
+    TAB.mkdir(exist_ok=True)
+    tmp = TAB / f".{name}.tmp"
+    df.to_csv(tmp, index=False, float_format="%.6g")
+    tmp.replace(TAB / f"{name}.csv")
+
+
 def md(df):
     """Markdown table from a DataFrame (index ignored)."""
     rows = [list(map(str, df.columns))] + [["---"] * df.shape[1]] + df.astype(str).values.tolist()
